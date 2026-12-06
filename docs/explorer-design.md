@@ -18,7 +18,7 @@
 - **数据不离开机器**：每台机器的 pqexplorer 只从本机的 pqnode 建索引，写入本机的 SQLite。机器之间不复制数据，也不共享数据库。
 - **SQLite 不能多机共享的问题就此消失**：每台机器自己建一份完整索引，要扩容就加机器。
 - 每台机器是一个单二进制程序 `pqexplorer`，React 打包产物用 `go:embed` 嵌在里面。
-- 代码放在独立仓库 `pure-pq-explorer`（与链代码 `pure-pq-chain` 分开），通过链仓库的 `client`、`core/types` 包访问节点 RPC；本地开发时用 `go.mod` 的 `replace` 指向 `../pure-pq-chain`。
+- 代码放在独立仓库 `pure-pq-explorer`（与链代码 `pure-pq-chain` 分开）。浏览器只读 JSON-RPC，所以自带一个极简 RPC 客户端，不依赖链仓库和 go-ethereum。
 - 必须连接归档节点，因为裁剪节点会删除历史区块体和收据。
 - BFT 出块即最终确定，不需要处理回滚（reorg），indexer 只要顺序追加。
 
@@ -46,7 +46,7 @@ indexer 用 `eth_getBlockByNumber(full)`、`eth_getTransactionReceipt`、`eth_ge
 
 | 表 | 主要字段 |
 |---|---|
-| blocks | number, hash, proposer, time, txCount, gasUsed, certSigners |
+| blocks | number, hash, proposer, time, txCount, gasUsed, parentSigners |
 | txs | hash, block, from, to, value, nonce, status, gasUsed, sigAlg, kind（普通 / 合约创建 / valset 系统交易） |
 | addresses | addr, firstSeen, txCount, isContract |
 | token_transfers | tx, token, from, to, amount |
@@ -67,8 +67,7 @@ indexer 用 `eth_getBlockByNumber(full)`、`eth_getTransactionReceipt`、`eth_ge
 
 ## 5. 这条链特有的注意点
 
-- **提交证书要在收到新块时立即抓取**。节点只永久保留锚点块（每 128 块和 epoch 末块）和最新块的证书，错过就再也拿不到。
-- **新机器不补历史证书**：新上线的机器从上线时开始逐块抓取证书。在它之前的非锚点块，页面显示"由后续区块的 parentHash 证明"。不在机器之间拷贝数据。
+- **提交证书的签名者从下一个区块头读取**。节点只永久保留锚点块（每 128 块和 epoch 末块）和最新块的完整证书，但 M6 之后每个区块头都有 `parentSigners` 位图，永久记录谁签了父块的证书。所以浏览器不必抢在证书被裁剪前抓取，新机器也能显示全部历史区块的签名者；只有最新一块（还没有下一块）向节点实时查询证书。
 - **提议者签名已被丢弃**，区块页只显示提议者地址，不显示它的 seal。
 - 调用 ecrecover（`0x01`）的合约在这条链上会得到 `address(0)`，合约页可以对此给出提示。
 - SLH-DSA 验签预编译（`0x…0901`）的调用单独标出来，方便看到链上验签的使用情况。
@@ -102,6 +101,6 @@ indexer 用 `eth_getBlockByNumber(full)`、`eth_getTransactionReceipt`、`eth_ge
 
 ## 9. 分期
 
-- **第一期**：indexer + 区块、交易、地址页 + 搜索，单机跑通
+- **第一期（已完成，2026-12-06）**：indexer + 区块、交易、地址页 + 搜索，单机跑通；端到端测试 65 个检查点通过
 - **第二期**：多机部署（nginx、健康检查、Turnstile 会话）、ERC-20、验证者页、提交证书、M6 奖惩数据
 - **第三期**：合约源码验证（solc 0.8.28）、合约读写界面（接入 `pqchain-sdk`）、统计图表

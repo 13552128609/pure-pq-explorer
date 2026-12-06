@@ -1,0 +1,2 @@
+time=2026-12-06T21:43:07.948+08:00 level=INFO msg="explorer listening" http=127.0.0.1:18880 rpc=http://127.0.0.1:18800 db=/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/explorer.db
+time=2026-12-06T21:43:14.637+08:00 level=INFO msg="explorer listening" http=127.0.0.1:18880 rpc=http://127.0.0.1:18800 db=/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/explorer.db
