@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAPI } from '../api.js'
-import { Addr, Card, Copy, Hash, KV, Status, StatusBadge } from '../ui.jsx'
+import { Addr, Card, Copy, Hash, KV, Status, StatusBadge, TransferTable } from '../ui.jsx'
 import { bytes, dateTime, ago, formatCoin, formatGwei, num, KIND } from '../format.js'
 
 const SIG_VERIFY_GAS = 3000
@@ -22,7 +22,7 @@ export default function Tx() {
   const { hash } = useParams()
   const st = useAPI(`/api/txs/${hash}`)
   if (!st.data) return <Status state={st} what="交易" />
-  const { tx: t, logs, input, publicKey } = st.data
+  const { tx: t, logs, input, publicKey, tokenTransfers } = st.data
   const fee = (BigInt(t.gasPrice) * BigInt(t.gasUsed)).toString()
   return (
     <>
@@ -42,6 +42,7 @@ export default function Tx() {
           ['Nonce', t.nonce],
         ]} />
       </Card>
+      {!!tokenTransfers?.length && <Card title={`代币转账（${tokenTransfers.length}）`}><TransferTable transfers={tokenTransfers} /></Card>}
       <Card title="抗量子签名">
         <KV rows={[
           ['签名算法', <span className="alg lg">{t.sigAlg}</span>, 'NIST FIPS 205 无状态哈希签名；128s 用于用户（签名小、签得慢），128f 用于验证者'],

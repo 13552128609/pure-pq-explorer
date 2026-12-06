@@ -1,10 +1,13 @@
-.PHONY: all ui build test e2e clean
+.PHONY: all ui verifier build test e2e clean
 export GOPROXY ?= https://goproxy.cn,direct
 
-all: ui build
+all: ui verifier build
 
 ui:
 	cd web && npm install --no-audit --no-fund && npm run build
+
+verifier:
+	cd verifier && npm install --no-audit --no-fund
 
 build:
 	go build -o bin/ ./cmd/...

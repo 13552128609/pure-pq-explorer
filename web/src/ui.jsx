@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 import { NotFoundError, SyncingError } from './api.js'
-import { SYSTEM, short, KIND, formatCoin, ago } from './format.js'
+import { SYSTEM, short, KIND, formatCoin, formatUnits, ago } from './format.js'
+
+const ZERO = '0x0000000000000000000000000000000000000000'
 
 export function Hash({ value, to, full }) {
   if (!value) return <span className="muted">—</span>
@@ -108,6 +110,64 @@ export function Pager({ onFirst, onNext, hasNext, atFirst }) {
     <div className="pager">
       <button type="button" onClick={onFirst} disabled={atFirst}>最新</button>
       <button type="button" onClick={onNext} disabled={!hasNext}>更早 →</button>
+    </div>
+  )
+}
+
+export function TransferTable({ transfers, showToken = true, self }) {
+  if (!transfers?.length) return <p className="muted pad">暂无代币转账</p>
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th>交易哈希</th><th>区块</th><th>时间</th><th>发送方</th><th></th><th>接收方</th><th className="r">数量</th>{showToken && <th>代币</th>}</tr>
+        </thead>
+        <tbody>
+          {transfers.map((t) => {
+            const dir = self ? (t.from === self ? 'out' : 'in') : null
+            const mint = t.from === ZERO, burn = t.to === ZERO
+            return (
+              <tr key={`${t.block}-${t.txIndex}-${t.logIndex}`}>
+                <td><Hash value={t.txHash} to={`/tx/${t.txHash}`} /></td>
+                <td><Link to={`/block/${t.block}`}>{t.block}</Link></td>
+                <td className="muted nowrap">{ago(t.time)}</td>
+                <td>{mint ? <span className="tag">铸造</span> : <Addr value={t.from} />}</td>
+                <td>{dir && <span className={`dir ${dir}`}>{dir === 'out' ? '转出' : '转入'}</span>}</td>
+                <td>{burn ? <span className="tag">销毁</span> : <Addr value={t.to} />}</td>
+                <td className="r mono">{formatUnits(t.amount, t.decimals)}</td>
+                {showToken && <td><Link to={`/token/${t.token}`}>{t.symbol || short(t.token)}</Link></td>}
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// Signers lists commit-certificate signers ({index, address}) of a block.
+export function Signers({ signers, total }) {
+  if (!signers) return <span className="muted">—</span>
+  return (
+    <div>
+      <div>{signers.length}{total ? ` / ${total}` : ''} 个验证者签名</div>
+      <div className="signers">
+        {signers.map((s) => (
+          <span key={s.index} className="signer">
+            #{s.index}{s.address && <> <Hash value={s.address} to={`/validator/${s.address}`} /></>}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+export function Tabs({ tabs, active, onChange }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map(([k, label]) => (
+        <button key={k} type="button" role="tab" aria-selected={active === k} className={active === k ? 'on' : ''} onClick={() => onChange(k)}>{label}</button>
+      ))}
     </div>
   )
 }

@@ -81,3 +81,87 @@ func TestWriteAndPage(t *testing.T) {
 		t.Fatal("cursor parse")
 	}
 }
+
+func TestTokenBalances(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(t.TempDir() + "/t.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	tok, a, b := "0xt0", "0xaa", "0xbb"
+	tr := func(n uint64, from, to, amt string) *TokenTransfer {
+		return &TokenTransfer{Block: n, TxHash: fmt.Sprintf("0xh%d", n), Token: tok, From: from, To: to, Amount: amt}
+	}
+	write := func(n uint64, d *BlockData) {
+		d.Block = &Block{Number: n, Hash: fmt.Sprintf("0xb%d", n), StateRoot: "0x", TxCount: 1}
+		d.Txs = []*Tx{{Hash: fmt.Sprintf("0xh%d", n), Block: n, From: a, To: strp(tok), Value: "0", GasPrice: "1", Status: 1, Kind: "call"}}
+		if err := s.WriteBlockData(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(1, &BlockData{NewTokens: []*Token{{Addr: tok, Symbol: "T", Decimals: 18, FirstBlock: 1}},
+		Transfers: []*TokenTransfer{tr(1, ZeroAddress, a, "1000000000000000000000")}}) // mint 1000
+	write(2, &BlockData{Transfers: []*TokenTransfer{tr(2, a, b, "250")}})
+	tk, _ := s.Token(ctx, tok)
+	if tk.HolderCount != 2 || tk.TransferCount != 2 {
+		t.Fatalf("token %+v", tk)
+	}
+	h, _ := s.Holders(ctx, tok, 0, 10)
+	if len(h) != 2 || h[0].Addr != a || h[0].Balance != "999999999999999999750" || h[1].Balance != "250" {
+		t.Fatalf("holders %+v %+v", h[0], h[1])
+	}
+	write(3, &BlockData{Transfers: []*TokenTransfer{tr(3, b, ZeroAddress, "250")}}) // b burns everything
+	if tk, _ = s.Token(ctx, tok); tk.HolderCount != 1 {
+		t.Fatalf("holder count after burn %d", tk.HolderCount)
+	}
+	// b sees the burn and the receive in its history even though it never sent a tx.
+	if bt, _ := s.AddressTxs(ctx, b, Latest, 10); len(bt) != 2 {
+		t.Fatalf("b history %d", len(bt))
+	}
+	if n, _ := s.Counter(ctx, "token_transfers"); n != 3 {
+		t.Fatalf("transfer counter %d", n)
+	}
+	if hs, _ := s.Holdings(ctx, a); len(hs) != 1 || hs[0].Symbol != "T" {
+		t.Fatalf("holdings %+v", hs)
+	}
+}
+
+func TestChartsAndBackfill(t *testing.T) {
+	ctx := context.Background()
+	path := t.TempDir() + "/c.db"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := uint64(0); n < 6; n++ { // 3 blocks in hour 0, 3 in hour 1 (10 s apart)
+		tm := []uint64{3570, 3580, 3590, 3600, 3610, 3620}[n]
+		b := &Block{Number: n, Hash: fmt.Sprintf("0x%d", n), Time: tm, StateRoot: "0x", TxCount: int(n % 2), GasUsed: 10}
+		var txs []*Tx
+		if n%2 == 1 {
+			txs = []*Tx{{Hash: fmt.Sprintf("0xt%d", n), Block: n, From: fmt.Sprintf("0xa%d", n), Value: "0", GasPrice: "1", Status: 1, Kind: "transfer"}}
+		}
+		if err := s.WriteBlock(ctx, b, txs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pts, _ := s.Chart(ctx, 3600, 10)
+	if len(pts) != 2 || pts[0].Blocks != 3 || pts[1].Txs != 2 || pts[0].AvgBlockTime != 10 || pts[0].NewAddresses != 1 {
+		t.Fatalf("hourly %+v %+v", pts[0], pts[1])
+	}
+	day, _ := s.Chart(ctx, 86400, 10)
+	if len(day) != 1 || day[0].Blocks != 6 || day[0].Txs != 3 {
+		t.Fatalf("daily %+v", day[0])
+	}
+	// A database from before the table existed is backfilled on open.
+	s.db.Exec(`DELETE FROM hourly_stats`)
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if pts, _ := s2.Chart(ctx, 3600, 10); len(pts) != 2 || pts[0].Blocks != 3 || pts[1].Txs != 2 {
+		t.Fatalf("backfill %+v", pts)
+	}
+}

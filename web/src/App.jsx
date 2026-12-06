@@ -7,6 +7,15 @@ import Block from './pages/Block.jsx'
 import Txs from './pages/Txs.jsx'
 import Tx from './pages/Tx.jsx'
 import Address from './pages/Address.jsx'
+import Tokens from './pages/Tokens.jsx'
+import Token from './pages/Token.jsx'
+import Validators from './pages/Validators.jsx'
+import Validator from './pages/Validator.jsx'
+import Epoch from './pages/Epoch.jsx'
+import Gate from './Gate.jsx'
+import { lazy, Suspense } from 'react'
+
+const Charts = lazy(() => import('./pages/Charts.jsx'))
 import { Empty } from './ui.jsx'
 
 function Search() {
@@ -47,6 +56,9 @@ export default function App() {
             <NavLink to="/" end>首页</NavLink>
             <NavLink to="/blocks">区块</NavLink>
             <NavLink to="/txs">交易</NavLink>
+            <NavLink to="/tokens">代币</NavLink>
+            <NavLink to="/validators">验证者</NavLink>
+            <NavLink to="/charts">统计</NavLink>
           </nav>
           <Search />
         </div>
@@ -59,9 +71,16 @@ export default function App() {
           <Route path="/txs" element={<Txs />} />
           <Route path="/tx/:hash" element={<Tx />} />
           <Route path="/address/:addr" element={<Address />} />
+          <Route path="/tokens" element={<Tokens />} />
+          <Route path="/token/:addr" element={<Token />} />
+          <Route path="/validators" element={<Validators />} />
+          <Route path="/validator/:addr" element={<Validator />} />
+          <Route path="/epoch/:n" element={<Epoch />} />
+          <Route path="/charts" element={<Suspense fallback={<div className="loading">加载中…</div>}><Charts /></Suspense>} />
           <Route path="*" element={<Empty title="页面不存在" />} />
         </Routes>
       </main>
+      <Gate />
       <footer className="wrap foot">纯抗量子链 · SLH-DSA (FIPS 205) 签名 · BFT 出块即最终确定</footer>
     </>
   )

@@ -1,0 +1,7 @@
+{
+  "name": "pqexplorer-verifier",
+  "private": true,
+  "description": "Compiles submitted Solidity sources for pqexplorer's contract verification (solc-js, same version as pure-pq-chain/contracts)",
+  "type": "module",
+  "dependencies": { "solc": "0.8.28" }
+}

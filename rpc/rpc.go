@@ -172,3 +172,25 @@ func (c *Client) Validators(ctx context.Context) (*Validators, error) {
 	err := c.Call(ctx, &v, "pq_getValidators")
 	return &v, err
 }
+
+// ValidatorsAt returns the validator set of an epoch (needs a node with the
+// pq_getValidators(epoch) argument).
+func (c *Client) ValidatorsAt(ctx context.Context, epoch uint64) (*Validators, error) {
+	var v Validators
+	err := c.Call(ctx, &v, "pq_getValidators", fmt.Sprintf("0x%x", epoch))
+	return &v, err
+}
+
+// CallAt runs eth_call against the state after block n.
+func (c *Client) CallAt(ctx context.Context, to, data string, n uint64) (string, error) {
+	var out string
+	err := c.Call(ctx, &out, "eth_call", map[string]string{"to": to, "data": data}, fmt.Sprintf("0x%x", n))
+	return out, err
+}
+
+// StorageAt reads one storage slot after block n.
+func (c *Client) StorageAt(ctx context.Context, addr, slot string, n uint64) (string, error) {
+	var out string
+	err := c.Call(ctx, &out, "eth_getStorageAt", addr, slot, fmt.Sprintf("0x%x", n))
+	return out, err
+}

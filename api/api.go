@@ -20,20 +20,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wanchain/pure-pq-explorer/chain"
 	"github.com/wanchain/pure-pq-explorer/rpc"
 	"github.com/wanchain/pure-pq-explorer/store"
 )
 
-type HeadSource interface{ NodeHead() uint64 }
+type HeadSource interface {
+	NodeHead() uint64
+	EpochLength() uint64
+}
 
 type Server struct {
-	db      *store.Store
-	node    *rpc.Client
-	heads   HeadSource
-	web     fs.FS // built UI (may be nil)
-	MaxLag  uint64
-	log     *slog.Logger
-	timeout time.Duration
+	db       *store.Store
+	node     *rpc.Client
+	heads    HeadSource
+	web      fs.FS     // built UI (may be nil)
+	Gate     *Gate     // Turnstile session gate (nil or no secret: open API)
+	Verifier *Verifier // contract source verification (nil: disabled)
+	MaxLag   uint64
+	log      *slog.Logger
+	timeout  time.Duration
 }
 
 func New(db *store.Store, node *rpc.Client, heads HeadSource, web fs.FS) *Server {
@@ -44,6 +50,8 @@ func New(db *store.Store, node *rpc.Client, heads HeadSource, web fs.FS) *Server
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("GET /api/config", s.config)
+	mux.HandleFunc("POST /api/session", s.session)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/blocks", s.blocks)
 	mux.HandleFunc("GET /api/blocks/{id}", s.block)
@@ -52,11 +60,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/addresses/{addr}", s.address)
 	mux.HandleFunc("GET /api/addresses/{addr}/txs", s.addressTxs)
 	mux.HandleFunc("GET /api/search", s.search)
+	mux.HandleFunc("GET /api/addresses/{addr}/transfers", s.addressTransfers)
+	mux.HandleFunc("GET /api/tokens", s.tokens)
+	mux.HandleFunc("GET /api/tokens/{addr}", s.token)
+	mux.HandleFunc("GET /api/tokens/{addr}/transfers", s.tokenTransfers)
+	mux.HandleFunc("GET /api/tokens/{addr}/holders", s.tokenHolders)
+	mux.HandleFunc("GET /api/token-transfers", s.tokenTransfers)
+	mux.HandleFunc("GET /api/validators", s.validators)
+	mux.HandleFunc("GET /api/validators/{addr}", s.validator)
+	mux.HandleFunc("GET /api/epochs", s.epochs)
+	mux.HandleFunc("GET /api/epochs/{n}", s.epoch)
+	mux.HandleFunc("GET /api/contracts/{addr}", s.contract)
+	mux.HandleFunc("POST /api/contracts/{addr}/verify", s.verifyContract)
+	mux.HandleFunc("POST /api/contracts/{addr}/call", s.contractCall)
+	mux.HandleFunc("GET /api/charts", s.charts)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { s.fail(w, http.StatusNotFound, "unknown endpoint") })
 	if s.web != nil {
 		mux.Handle("/", spa(s.web))
 	}
-	return s.withHeight(mux)
+	return s.withHeight(s.Gate.middleware(mux))
 }
 
 // ---- helpers -------------------------------------------------------------------
@@ -259,24 +281,46 @@ func (s *Server) block(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Who signed this block's commit certificate: recorded permanently in the
-	// child's header (parentSigners). For the newest block ask the node for the
-	// certificate it still holds.
+	// child's header (parentSigners). The newest block has no child yet, so ask
+	// the node for the certificate it holds. Indexes refer to the validator set
+	// of the block's epoch.
+	L := s.heads.EpochLength()
+	ep := chain.EpochOf(b.Number, L)
 	cert := map[string]interface{}{"source": "pending"}
 	cache := cacheImmutable
 	if child, err := s.db.BlockByNumber(ctx, b.Number+1); err == nil {
-		cert = map[string]interface{}{"source": "childHeader", "signerIndexes": indexes(child.ParentSigners)}
+		cert = map[string]interface{}{"source": "childHeader", "signers": s.signerList(r, indexes(child.ParentSigners), ep)}
 	} else {
 		cache = cacheShort // the certificate may still change
-		var c map[string]interface{}
-		if s.node.Call(ctx, &c, "pq_getCommitCert", "0x"+strconv.FormatUint(b.Number, 16)) == nil && c != nil {
-			cert = map[string]interface{}{"source": "node", "signerIndexes": c["signerIndexes"], "round": c["round"], "size": c["size"]}
+	}
+	// Full certificates survive only for anchors (every 128 blocks, each
+	// epoch's last block) and the head.
+	var c struct {
+		Round         uint64 `json:"round"`
+		Size          uint64 `json:"size"`
+		SignerIndexes []int  `json:"signerIndexes"`
+	}
+	var raw map[string]interface{}
+	if s.node.Call(ctx, &raw, "pq_getCommitCert", "0x"+strconv.FormatUint(b.Number, 16)) == nil && raw != nil {
+		if js, err := json.Marshal(raw); err == nil && json.Unmarshal(js, &c) == nil {
+			cert["stored"] = true
+			cert["round"], cert["size"] = c.Round, c.Size
+			if cert["source"] == "pending" {
+				cert["source"] = "node"
+				cert["signers"] = s.signerList(r, c.SignerIndexes, ep)
+			}
 		}
 	}
+	cert["anchor"] = isAnchor(b.Number, L)
 	if b.Number == 0 {
 		cert = map[string]interface{}{"source": "genesis"}
 	}
+	var parentSigners []map[string]interface{}
+	if b.Number > 0 {
+		parentSigners = s.signerList(r, indexes(b.ParentSigners), chain.EpochOf(b.Number-1, L))
+	}
 	writeJSON(w, http.StatusOK, cache, map[string]interface{}{
-		"block": b, "txs": txs, "parentSignerIndexes": indexes(b.ParentSigners), "commit": cert,
+		"block": b, "txs": txs, "parentSigners": parentSigners, "commit": cert, "epoch": ep,
 	})
 }
 
@@ -336,6 +380,9 @@ func (s *Server) tx(w http.ResponseWriter, r *http.Request) {
 	if rc, err := s.node.Receipt(ctx, h); err == nil && rc != nil {
 		out["logs"] = rc.Logs
 	}
+	if tt, err := s.db.TxTransfers(ctx, h); err == nil {
+		out["tokenTransfers"] = tt
+	}
 	writeJSON(w, http.StatusOK, cacheImmutable, out)
 }
 
@@ -374,6 +421,15 @@ func (s *Server) address(w http.ResponseWriter, r *http.Request) {
 	}
 	if n, err := s.db.ProposedCount(ctx, addr); err == nil && n > 0 {
 		out["blocksProposed"] = n
+	}
+	if hs, err := s.db.Holdings(ctx, addr); err == nil {
+		out["holdings"] = hs
+	}
+	if t, err := s.db.Token(ctx, addr); err == nil {
+		out["token"] = t
+	}
+	if vc, err := s.Verifier.Load(addr); err == nil {
+		out["verified"] = map[string]string{"name": vc.Name, "match": vc.Match, "compiler": vc.Compiler}
 	}
 	writeJSON(w, http.StatusOK, cacheAddress, out)
 }

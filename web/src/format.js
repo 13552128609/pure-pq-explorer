@@ -13,6 +13,17 @@ export function formatCoin(wei, dp = 6) {
   return (neg ? '-' : '') + s
 }
 
+// formatUnits renders a raw token amount with the token's decimals.
+export function formatUnits(raw, decimals = 18, dp = 6) {
+  if (raw == null) return '—'
+  const v = BigInt(raw)
+  const base = 10n ** BigInt(decimals)
+  const whole = v / base
+  let frac = decimals ? (v % base).toString().padStart(decimals, '0').slice(0, dp).replace(/0+$/, '') : ''
+  if (frac === '' && v % base !== 0n) frac = '0'.repeat(Math.max(0, Math.min(dp, decimals) - 1)) + '1'
+  return whole.toLocaleString('en-US') + (frac ? '.' + frac : '')
+}
+
 export function formatGwei(wei) {
   if (wei == null) return '—'
   const g = Number(BigInt(wei)) / 1e9
@@ -46,6 +57,7 @@ export function bytes(n) {
 }
 
 export const KIND = { transfer: '转账', call: '合约调用', create: '合约创建', valset: '验证者变更', evidence: '双签证据' }
+export const EVENT = { add: '加入', remove: '移除', slash: '罚没并关押' }
 
 export const SYSTEM = {
   '0x000000000000000000000000000000000000fa01': '验证者变更系统合约',

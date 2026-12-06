@@ -55,9 +55,13 @@ func Open(path string) (*Store, error) {
 	if path == ":memory:" {
 		db.SetMaxOpenConns(1)
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if _, err := db.Exec(schema + schema2 + schemaCharts); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
+	}
+	if err := backfillCharts(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("backfill chart stats: %w", err)
 	}
 	return &Store{db: db}, nil
 }
@@ -138,8 +142,15 @@ func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	return err
 }
 
-// WriteBlock stores one block and its transactions in a single transaction.
+// WriteBlock stores one block and its transactions (no phase-2 extras).
 func (s *Store) WriteBlock(ctx context.Context, b *Block, txs []*Tx) error {
+	return s.WriteBlockData(ctx, &BlockData{Block: b, Txs: txs})
+}
+
+// WriteBlockData stores a block with everything derived from it in a single
+// database transaction, so readers never see a half-indexed block.
+func (s *Store) WriteBlockData(ctx context.Context, d *BlockData) error {
+	b, txs := d.Block, d.Txs
 	dbtx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -149,33 +160,41 @@ func (s *Store) WriteBlock(ctx context.Context, b *Block, txs []*Tx) error {
 		b.Number, b.Hash, b.ParentHash, b.Time, b.Proposer, b.TxCount, b.GasUsed, b.GasLimit, b.Size, b.StateRoot, b.ParentSigners); err != nil {
 		return fmt.Errorf("insert block %d: %w", b.Number, err)
 	}
-	newAddrs := 0
-	touch := func(addr string, t *Tx) error {
-		if _, err := dbtx.ExecContext(ctx, `INSERT INTO addresses(addr, first_block, tx_count) VALUES(?,?,1)
-			ON CONFLICT(addr) DO UPDATE SET tx_count = tx_count + 1`, addr, t.Block); err != nil {
-			return err
-		}
-		_, err := dbtx.ExecContext(ctx, `INSERT OR IGNORE INTO address_txs VALUES(?,?,?,?)`, addr, t.Block, t.Index, t.Hash)
-		return err
+	// Token-transfer parties also see the transaction in their history.
+	parties := map[int][]string{}
+	for _, tt := range d.Transfers {
+		parties[tt.TxIndex] = append(parties[tt.TxIndex], tt.From, tt.To)
 	}
+	newAddrs := 0
 	for _, t := range txs {
 		if _, err := dbtx.ExecContext(ctx, `INSERT INTO txs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			t.Hash, t.Block, t.Index, t.Time, t.From, t.To, t.ContractAddr, t.Value, t.Nonce, t.Gas, t.GasPrice,
 			t.GasUsed, t.Status, t.Kind, t.Method, t.SigAlg, t.SigSize, t.PubKeySize, t.Size, t.InputSize, t.LogCount); err != nil {
 			return fmt.Errorf("insert tx %s: %w", t.Hash, err)
 		}
+		addrs := []string{t.From}
+		for _, a := range []*string{t.To, t.ContractAddr} {
+			if a != nil {
+				addrs = append(addrs, *a)
+			}
+		}
+		addrs = append(addrs, parties[t.Index]...)
 		seen := map[string]bool{}
-		for _, a := range []*string{&t.From, t.To, t.ContractAddr} {
-			if a == nil || seen[*a] {
+		for _, a := range addrs {
+			if a == "" || a == ZeroAddress || seen[a] {
 				continue
 			}
-			seen[*a] = true
+			seen[a] = true
 			var exists int
-			_ = dbtx.QueryRowContext(ctx, `SELECT 1 FROM addresses WHERE addr=?`, *a).Scan(&exists)
+			_ = dbtx.QueryRowContext(ctx, `SELECT 1 FROM addresses WHERE addr=?`, a).Scan(&exists)
 			if exists == 0 {
 				newAddrs++
 			}
-			if err := touch(*a, t); err != nil {
+			if _, err := dbtx.ExecContext(ctx, `INSERT INTO addresses(addr, first_block, tx_count) VALUES(?,?,1)
+				ON CONFLICT(addr) DO UPDATE SET tx_count = tx_count + 1`, a, t.Block); err != nil {
+				return err
+			}
+			if _, err := dbtx.ExecContext(ctx, `INSERT OR IGNORE INTO address_txs VALUES(?,?,?,?)`, a, t.Block, t.Index, t.Hash); err != nil {
 				return err
 			}
 		}
@@ -185,8 +204,15 @@ func (s *Store) WriteBlock(ctx context.Context, b *Block, txs []*Tx) error {
 			}
 		}
 	}
-	for name, d := range map[string]int{"blocks": 1, "txs": len(txs), "addresses": newAddrs} {
-		if _, err := dbtx.ExecContext(ctx, `INSERT INTO counters VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value = value + excluded.value`, name, d); err != nil {
+	newTokens, err := writePhase2(ctx, dbtx, d)
+	if err != nil {
+		return err
+	}
+	if err := writeHourly(ctx, dbtx, d, newAddrs); err != nil {
+		return err
+	}
+	for name, n := range map[string]int{"blocks": 1, "txs": len(txs), "addresses": newAddrs, "tokens": newTokens, "token_transfers": len(d.Transfers)} {
+		if _, err := dbtx.ExecContext(ctx, `INSERT INTO counters VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value = value + excluded.value`, name, n); err != nil {
 			return err
 		}
 	}
@@ -219,7 +245,7 @@ func (s *Store) Totals(ctx context.Context) (height int64, blocks, txs, addrs ui
 	return h.Int64, blocks, txs, addrs, err
 }
 
-const blockCols =`number, hash, parent_hash, time, proposer, tx_count, gas_used, gas_limit, size, state_root, parent_signers`
+const blockCols = `number, hash, parent_hash, time, proposer, tx_count, gas_used, gas_limit, size, state_root, parent_signers`
 
 func scanBlock(r interface{ Scan(...interface{}) error }) (*Block, error) {
 	var b Block

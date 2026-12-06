@@ -41,19 +41,23 @@ step "build"
 say "explorer $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo '?')$(git -C "$ROOT" diff --quiet 2>/dev/null || echo ' (+ uncommitted changes)'), chain $(git -C "$CHAIN" rev-parse --short HEAD)"
 say "machine: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs), $(nproc) CPUs, $(go version | cut -d' ' -f3)"
 export GOTOOLCHAIN=local
-# Reuse the chain's binaries when present (set PQ_REBUILD_CHAIN=1 to rebuild them).
-if [ -n "${PQ_REBUILD_CHAIN:-}" ] || [ ! -x "$CHAIN/bin/pqnode" ] || [ ! -x "$CHAIN/bin/pqwallet" ]; then
-  (cd "$CHAIN" && go build -o bin/ ./cmd/pqnode ./cmd/pqwallet) >>"$LOG" 2>&1
+# Chain binaries (pqnode, pqwallet, doublesign) go to CB; they are reused when
+# present (PQ_REBUILD_CHAIN=1 rebuilds them from $CHAIN). pqnode must support
+# pq_getValidators(epoch).
+CB=${PQCHAIN_BIN:-$ROOT/tests/.work/chain-bin}
+if [ -n "${PQ_REBUILD_CHAIN:-}" ] || [ ! -x "$CB/pqnode" ] || [ ! -x "$CB/pqwallet" ] || [ ! -x "$CB/doublesign" ]; then
+  mkdir -p "$CB"; (cd "$CHAIN" && go build -o "$CB/" ./cmd/pqnode ./cmd/pqwallet ./tests/tools/doublesign) >>"$LOG" 2>&1
 fi
-say "chain binaries: $(ls -l --time-style=+%F_%T "$CHAIN/bin/pqnode" | awk '{print $6}')"
+say "chain binaries in $CB built $(ls -l --time-style=+%F_%T "$CB/pqnode" | awk '{print $6}')"
 (cd "$ROOT" && go build -o bin/ ./cmd/pqexplorer) >>"$LOG" 2>&1
-W=$CHAIN/bin/pqwallet
+W=$CB/pqwallet
 check "web UI is built (make ui)" test -f "$ROOT/web/dist/index.html"
+check "verifier dependencies installed (cd verifier && npm install)" test -d "$ROOT/verifier/node_modules/solc"
 
 step "start a 1-validator devnet (1 s blocks)"
 rm -rf "$WORK"; mkdir -p "$WORK"; D=$WORK/net
-run "$W" devnet --out "$D" --validators 1 --accounts 2 --period 1 >/dev/null
-"$CHAIN/bin/pqnode" --datadir "$D/v0" --genesis "$D/genesis.json" --validator-key "$(ls "$D"/validator0/UTC*)" \
+run "$W" devnet --out "$D" --validators 1 --accounts 2 --period 1 --epoch 10 --bond 100 --epoch-reward 1 >/dev/null
+"$CB/pqnode" --datadir "$D/v0" --genesis "$D/genesis.json" --validator-key "$(ls "$D"/validator0/UTC*)" \
   --password-file "$D/password.txt" --nodekey "$D/validator0/nodekey" --psk-file "$D/psk.txt" \
   --p2p 127.0.0.1:31900 --http $NODE_HTTP > "$WORK/node.log" 2>&1 &
 PIDS+=($!)
@@ -76,7 +80,7 @@ TX3BLK=$(rpc eth_getTransactionReceipt "[\"$TX3\"]" | python3 -c 'import json,sy
 say "transfer $TX1, token $TOK, token transfer $TX3 in block $TX3BLK"
 
 step "start pqexplorer and wait for the index to catch up"
-"$ROOT/bin/pqexplorer" --rpc $R --db "$WORK/explorer.db" --http $EXP_HTTP > "$WORK/explorer.log" 2>&1 &
+"$ROOT/bin/pqexplorer" --rpc $R --db "$WORK/explorer.db" --http $EXP_HTTP --solc-cmd "node $ROOT/verifier/compile.mjs" > "$WORK/explorer.log" 2>&1 &
 EXP_PID=$!; PIDS+=($EXP_PID)
 check "/api/health ok" wait_for 60 bash -c "curl -sf $E/api/health | grep -q '\"ok\":true'"
 check "index reaches the token-transfer block + 1" wait_for 30 bash -c "[ \$(curl -s $E/api/stats | python3 -c 'import json,sys;print(json.load(sys.stdin)[\"indexedHeight\"])') -gt $TX3BLK ]"
@@ -108,10 +112,10 @@ expect_eq "malformed tx hash -> 400" "$(status_of /api/txs/0x12)" 400
 
 step "block pages"
 B=$(get /api/txs/$TX3 'd["tx"]["block"]')
-run get /api/blocks/$B 'dict(number=d["block"]["number"], txs=[t["hash"] for t in d["txs"]], commit=d["commit"], parentSigners=d["parentSignerIndexes"])'
+run get /api/blocks/$B 'dict(number=d["block"]["number"], txs=[t["hash"] for t in d["txs"]], commit=d["commit"], parentSigners=d["parentSigners"])'
 expect_eq "block contains the token transfer" "$(get /api/blocks/$B "\"$TX3\" in [t['hash'] for t in d['txs']]")" True
 expect_eq "commit signers come from the child header" "$(get /api/blocks/$B 'd["commit"]["source"]')" childHeader
-expect_eq "commit signer indexes" "$(get /api/blocks/$B 'd["commit"]["signerIndexes"]')" "[0]"
+expect_eq "commit signer indexes" "$(get /api/blocks/$B '[x["index"] for x in d["commit"]["signers"]]')" "[0]"
 BH=$(get /api/blocks/$B 'd["block"]["hash"]')
 expect_eq "lookup by hash" "$(get /api/blocks/$BH 'd["block"]["number"]')" "$B"
 expect_eq "hash matches the node" "$BH" "$(rpc eth_getBlockByNumber "[\"$(printf '0x%x' "$B")\",false]" | python3 -c 'import json,sys;print(json.load(sys.stdin)["hash"].lower())')"
@@ -126,7 +130,7 @@ run get /api/addresses/$A1
 expect_eq "receiver balance = node balance (devnet prefund + 12.5 PQC)" "$(get /api/addresses/$A1 'd["balance"]')" "$(rpc eth_getBalance "[\"$A1\",\"latest\"]" | python3 -c 'import json,sys;print(int(json.load(sys.stdin),16))')"
 expect_eq "receiver balance includes the 12.5 PQC" "$(get /api/addresses/$A1 'int(d["balance"]) % 10**21')" 12500000000000000000
 # A token transfer's "to" is the token contract; recipients inside the call data are indexed in phase 2.
-expect_eq "receiver tx count (the native transfer)" "$(get /api/addresses/$A1 'd["txCount"]')" 1
+expect_eq "receiver tx count (native transfer + token transfer it received)" "$(get /api/addresses/$A1 'd["txCount"]')" 2
 expect_eq "token contract tx count (deploy + token transfer)" "$(get /api/addresses/$TOK 'd["txCount"]')" 2
 expect_eq "sender tx count" "$(get /api/addresses/$A0 'd["txCount"]')" 3
 expect_eq "contract flagged" "$(get /api/addresses/$TOK 'd["isContract"]')" True
@@ -160,7 +164,103 @@ ASSET=$(curl -s $E/ | grep -oE '/assets/[^"]+\.js' | head -1)
 expect_eq "hashed assets cached forever" "$(header_of "$ASSET" Cache-Control)" "public, max-age=31536000, immutable"
 expect_eq "unknown API path -> 404 JSON" "$(status_of /api/nope)" 404
 
+step "phase 2: ERC-20 index"
+expect_eq "token listed" "$(get /api/tokens 'd["tokens"][0]["symbol"]')" EXT
+expect_eq "token count" "$(get /api/tokens 'd["total"]')" 1
+expect_eq "token decimals" "$(get /api/tokens/$TOK 'd["token"]["decimals"]')" 18
+expect_eq "token total supply (live)" "$(get /api/tokens/$TOK 'd["totalSupply"]')" 1000000000000000000000
+expect_eq "token transfers (mint + transfer)" "$(get /api/tokens/$TOK 'd["token"]["transferCount"]')" 2
+expect_eq "holders" "$(get /api/tokens/$TOK 'd["token"]["holderCount"]')" 2
+expect_eq "top holder balance (1000 - 7)" "$(get /api/tokens/$TOK/holders 'd["holders"][0]["balance"]')" 993000000000000000000
+expect_eq "receiver holding" "$(get /api/addresses/$A1 '[h["balance"] for h in d["holdings"] if h["symbol"]=="EXT"][0]')" 7000000000000000000
+expect_eq "holder balance matches balanceOf on the node" "$(get /api/addresses/$A1 '[h["balance"] for h in d["holdings"]][0]')" "$(rpc eth_call "[{\"to\":\"$TOK\",\"data\":\"0x70a08231000000000000000000000000${A1#0x}\"},\"latest\"]" | python3 -c 'import json,sys;print(int(json.load(sys.stdin),16))')"
+expect_eq "tx page decodes the token transfer" "$(get /api/txs/$TX3 'd["tokenTransfers"][0]["amount"]+" "+d["tokenTransfers"][0]["symbol"]')" "7000000000000000000 EXT"
+expect_eq "receiver sees the token transfer" "$(get /api/addresses/$A1/transfers 'd["transfers"][0]["txHash"]')" "$TX3"
+expect_eq "mint is from the zero address" "$(get "/api/tokens/$TOK/transfers" 'd["transfers"][-1]["from"]')" 0x0000000000000000000000000000000000000000
+
+step "phase 2: validator sets, epoch settlement and slashing"
+VAL=$(get /api/stats 'd["validators"]["validators"][0]["address"].lower()')
+check "node answers pq_getValidators(epoch)" bash -c "curl -s -X POST -H 'content-type: application/json' --data '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"pq_getValidators\",\"params\":[\"0x0\"]}' $R | grep -qi '$VAL'"
+check "two epochs settled and indexed (block 21)" wait_for 60 bash -c "[ \$(curl -s $E/api/stats | python3 -c 'import json,sys;print(json.load(sys.stdin)[\"indexedHeight\"])') -ge 21 ]"
+run get /api/epochs/1
+expect_eq "epoch 1 settled at block 20" "$(get /api/epochs/1 'd["settlement"]["endBlock"]')" 20
+expect_eq "epoch 1 valset recorded" "$(get /api/epochs/1 'd["valset"]["validators"][0]["address"]')" "$VAL"
+expect_eq "full participation counted (participation = blocks = 10)" "$(get /api/epochs/1 'str(d["rewards"][0]["participation"])+"/"+str(d["rewards"][0]["blocks"])')" 10/10
+expect_ge "epoch 1 reward >= 1 PQC minted per epoch (in 1e15)" "$(get /api/epochs/1 'int(d["rewards"][0]["reward"])//10**15')" 1000
+expect_eq "settled epoch is immutable" "$(header_of /api/epochs/1 Cache-Control)" "public, max-age=31536000, immutable"
+expect_eq "bond in settlement (100 PQC)" "$(get /api/epochs/1 'd["rewards"][0]["bond"]')" 100000000000000000000
+expect_eq "status passes big integers as exact strings" "$(get /api/validators 'd["status"]["validators"][0]["bond"]')" 100000000000000000000
+expect_eq "block signers carry validator addresses" "$(get /api/blocks/15 'd["commit"]["signers"][0]["address"]')" "$VAL"
+expect_eq "epoch-end block is an anchor with its full certificate" "$(get /api/blocks/20 'str(d["commit"]["anchor"])+" "+str(d["commit"].get("stored"))')" "True True"
+expect_eq "ordinary block's certificate pruned" "$(get /api/blocks/15 'str(d["commit"]["anchor"])+" "+str(d["commit"].get("stored", False))')" "False False"
+H0=$(rpc eth_blockNumber | python3 -c 'import json,sys;print(int(json.load(sys.stdin),16))')
+run "$CB/doublesign" --key "$(ls "$D"/validator0/UTC*)" --password-file "$D/password.txt" --chainid "$(python3 -c "import json;print(json.load(open('$D/genesis.json'))['chainId'])" 2>/dev/null || echo 7777)" --height $((H0-1)) --out "$WORK/evidence.json"
+run "$W" evidence-submit --rpc $R --file "$WORK/evidence.json" --key "$K0" --password-file "$D/password.txt"
+check "slash event indexed" wait_for 30 bash -c "curl -s $E/api/validators | python3 -c 'import json,sys;e=json.load(sys.stdin)[\"events\"];sys.exit(0 if any(x[\"kind\"]==\"slash\" for x in e) else 1)'"
+expect_eq "slashed validator" "$(get /api/validators/$VAL '[e["validator"] for e in d["events"] if e["kind"]=="slash"][0]')" "$VAL"
+expect_eq "bond after the 10% slash (live)" "$(get /api/validators/$VAL 'd["status"]["bond"]')" 90000000000000000000
+expect_eq "jailed (live)" "$(get /api/validators/$VAL 'd["status"]["jailedThroughEpoch"] is not None')" True
+NEXTEND=$(( (H0/10 + 2) * 10 ))
+check "next settlement indexed (block $NEXTEND)" wait_for 60 bash -c "[ \$(curl -s $E/api/stats | python3 -c 'import json,sys;print(json.load(sys.stdin)[\"indexedHeight\"])') -ge $NEXTEND ]"
+EJ=$(( NEXTEND/10 - 1 ))
+expect_eq "jailed validator gets nothing in epoch $EJ" "$(get /api/epochs/$EJ 'd["rewards"][0]["reward"]+" jailed="+str(d["rewards"][0]["jailed"])')" "0 jailed=True"
+expect_eq "settled bond reflects the slash" "$(get /api/epochs/$EJ 'd["rewards"][0]["bond"]')" 90000000000000000000
+
+step "phase 2: Turnstile session gate (fake siteverify)"
+cat > "$WORK/fakeverify.py" <<'PY'
+import http.server, urllib.parse, json
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        f = urllib.parse.parse_qs(self.rfile.read(int(self.headers['Content-Length'])).decode())
+        ok = f.get('secret') == ['test-secret'] and f.get('response') == ['pass']
+        self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({'success': ok}).encode())
+    def log_message(self, *a): pass
+http.server.HTTPServer(('127.0.0.1', 18890), H).serve_forever()
+PY
+python3 "$WORK/fakeverify.py" & PIDS+=($!)
+echo test-secret > "$WORK/ts-secret"; echo 0123456789abcdef0123456789abcdef > "$WORK/session-key"
+"$ROOT/bin/pqexplorer" --no-index --rpc $R --db "$WORK/explorer.db" --http 127.0.0.1:18881 --turnstile-sitekey site-key \
+  --turnstile-secret-file "$WORK/ts-secret" --session-key-file "$WORK/session-key" --turnstile-verify-url http://127.0.0.1:18890/ >> "$WORK/explorer-gated.log" 2>&1 &
+PIDS+=($!)
+G=http://127.0.0.1:18881
+check "gated instance up" wait_for 20 curl -sf $G/api/health
+expect_eq "config announces the gate" "$(curl -s $G/api/config | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["turnstile"], d["siteKey"])')" "True site-key"
+expect_eq "API without session -> 401" "$(curl -s -o /dev/null -w '%{http_code}' $G/api/blocks)" 401
+expect_eq "health stays open" "$(curl -s -o /dev/null -w '%{http_code}' $G/api/health)" 200
+expect_eq "pages stay open" "$(curl -s -o /dev/null -w '%{http_code}' $G/)" 200
+expect_eq "wrong token -> 403" "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"token":"fail"}' $G/api/session)" 403
+check "good token sets an HttpOnly cookie" bash -c "curl -s -c '$WORK/cj' -X POST --data '{\"token\":\"pass\"}' $G/api/session | grep -q '\"ok\":true' && grep -q pqx_session '$WORK/cj' && grep -q '#HttpOnly' '$WORK/cj'"
+expect_eq "API with the cookie -> 200" "$(curl -s -b "$WORK/cj" -o /dev/null -w '%{http_code}' $G/api/blocks)" 200
+
+step "phase 3: contract source verification (solc-js 0.8.28)"
+mk_verify() { python3 - "$CHAIN/contracts/src/PQToken.sol" "$1" "$2" > "$WORK/verify-$1-$2.json" <<'PY'
+import json, sys
+print(json.dumps({"sources": {"PQToken.sol": open(sys.argv[1]).read()}, "contract": "PQToken",
+                  "optimizer": {"enabled": sys.argv[2] == "on", "runs": int(sys.argv[3])}, "evmVersion": "cancun"}))
+PY
+}
+mk_verify off 200; mk_verify on 200
+expect_eq "unverified contract -> 404" "$(status_of /api/contracts/$TOK)" 404
+code=$(curl -s -o "$WORK/v1.out" -w '%{http_code}' -X POST --data @"$WORK/verify-off-200.json" $E/api/contracts/$TOK/verify); cat "$WORK/v1.out" >> "$LOG"; echo >> "$LOG"
+expect_eq "wrong optimizer setting is rejected (bytecode differs)" "$code" 422
+code=$(curl -s -o "$WORK/v2.out" -w '%{http_code}' -X POST --data @"$WORK/verify-on-200.json" $E/api/contracts/$TOK/verify); cat "$WORK/v2.out" >> "$LOG"; echo >> "$LOG"
+expect_eq "matching source and settings verify" "$code" 200
+expect_eq "full match (metadata hash identical)" "$(python3 -c "import json;print(json.load(open('$WORK/v2.out'))['match'])")" full
+expect_eq "verified contract served with its ABI" "$(get /api/contracts/$TOK '[f["name"] for f in d["abi"] if f.get("name")=="totalSupply"][0]')" totalSupply
+expect_eq "address page shows the verified name" "$(get /api/addresses/$TOK 'd["verified"]["name"]')" PQToken
+expect_eq "read call through the explorer (totalSupply)" "$(curl -s -X POST --data '{"data":"0x18160ddd"}' $E/api/contracts/$TOK/call | python3 -c 'import json,sys;print(int(json.load(sys.stdin)["result"],16))')" 1000000000000000000000
+expect_eq "read call refused for an unverified address" "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data '{"data":"0x18160ddd"}' $E/api/contracts/$A1/call)" 404
+expect_eq "verify needs contract code" "$(curl -s -o /dev/null -w '%{http_code}' -X POST --data @"$WORK/verify-on-200.json" $E/api/contracts/$A1/verify)" 400
+
+step "phase 3: statistics"
+run get '/api/charts?unit=hour' 'd["points"][-1]'
+expect_eq "hourly tx counts add up to the tx total" "$(get '/api/charts?unit=hour&limit=1000' 'sum(p["txs"] for p in d["points"])')" "$(get /api/stats 'd["txsTotal"]')"
+expect_eq "hourly block counts add up to the block total" "$(get '/api/charts?unit=hour&limit=1000' 'sum(p["blocks"] for p in d["points"])')" "$(get /api/stats 'd["blocksTotal"]')"
+expect_eq "daily series aggregates the same blocks" "$(get '/api/charts?unit=day' 'sum(p["blocks"] for p in d["points"])')" "$(get '/api/charts?unit=hour&limit=1000' 'sum(p["blocks"] for p in d["points"])')"
+expect_eq "token transfers counted" "$(get '/api/charts?unit=day' 'sum(p["tokenTransfers"] for p in d["points"])')" 2
+
 step "restart: resumes from the stored height, no duplicates"
+TXT=$(get /api/stats 'd["txsTotal"]'); H=$(get /api/stats 'd["indexedHeight"]')
 kill -INT $EXP_PID; wait $EXP_PID 2>/dev/null || true
 "$ROOT/bin/pqexplorer" --rpc $R --db "$WORK/explorer.db" --http $EXP_HTTP >> "$WORK/explorer.log" 2>&1 &
 EXP_PID=$!; PIDS+=($EXP_PID)
@@ -169,7 +269,7 @@ sleep 3
 H2=$(get /api/stats 'd["indexedHeight"]')
 expect_ge "index keeps growing" "$H2" "$((H+1))"
 expect_eq "no duplicate blocks after restart (counter - height = 1)" "$(get /api/stats 'd["blocksTotal"]-d["indexedHeight"]')" 1
-expect_eq "txs counter unchanged" "$(get /api/stats 'd["txsTotal"]')" 3
+expect_eq "txs counter unchanged" "$(get /api/stats 'd["txsTotal"]')" "$TXT"
 
 step "wrong chain is refused"
 kill -INT $EXP_PID; wait $EXP_PID 2>/dev/null || true

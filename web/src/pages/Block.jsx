@@ -1,36 +1,20 @@
 import { Link, useParams } from 'react-router-dom'
 import { useAPI } from '../api.js'
-import { Addr, Card, Copy, Hash, KV, Status, TxTable } from '../ui.jsx'
+import { Addr, Card, Copy, Hash, KV, Signers, Status, TxTable } from '../ui.jsx'
 import { bytes, dateTime, ago, num } from '../format.js'
-
-function Signers({ indexes, validators }) {
-  if (!indexes) return <span className="muted">—</span>
-  const n = validators?.length
-  return (
-    <div>
-      <div>{indexes.length}{n ? ` / ${n}` : ''} 个验证者签名</div>
-      <div className="signers">
-        {indexes.map((i) => (
-          <span key={i} className="signer" title={validators?.[i]?.address || ''}>
-            #{i}{validators?.[i] && <> <Hash value={validators[i].address} to={`/address/${validators[i].address}`} /></>}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-}
 
 export default function Block() {
   const { id } = useParams()
   const st = useAPI(`/api/blocks/${id}`)
-  const stats = useAPI('/api/stats')
   if (!st.data) return <Status state={st} what="区块" />
-  const { block: b, txs, commit, parentSignerIndexes } = st.data
-  const vals = stats.data?.validators?.validators
+  const { block: b, txs, commit, parentSigners, epoch } = st.data
   let commitView
   if (commit.source === 'genesis') commitView = <span className="muted">创世块没有提交证书</span>
   else if (commit.source === 'pending') commitView = <span className="muted">等待下一个区块记录签名者…</span>
-  else commitView = <Signers indexes={commit.signerIndexes || []} validators={vals} />
+  else commitView = <Signers signers={commit.signers || []} />
+  const certInfo = commit.source === 'genesis' ? null : commit.stored
+    ? <>节点保存了完整证书：第 {commit.round} 轮，{commit.size?.toLocaleString()} 字节{commit.anchor ? '（锚点块，永久保留）' : '（链头，下一块后裁剪）'}</>
+    : <span className="muted">完整证书已裁剪（只保留锚点块：每 128 块与每个 epoch 末块）；签名者由下一块的区块头永久记录，区块本身由后续区块的 parentHash 链证明</span>
   return (
     <>
       <div className="title-row">
@@ -50,8 +34,10 @@ export default function Block() {
           ['Gas', <>{num(b.gasUsed)} / {num(b.gasLimit)} <span className="muted">（{((b.gasUsed / b.gasLimit) * 100).toFixed(2)}%）</span></>],
           ['大小', bytes(b.size), '落盘大小：区块头 + 交易，不含封印与父块证书'],
           ['状态根', <Hash value={b.stateRoot} full />],
-          ['本块提交证书', commitView, '签名者由下一个区块头的 parentSigners 永久记录；编号按当前验证者集合显示'],
-          b.number > 0 && ['父块证书签名者', <Signers indexes={parentSignerIndexes} validators={vals} />, '本块区块头里的 parentSigners：谁签了父块的提交证书（用于计算验证者参与率）'],
+          ['epoch', <Link to={`/epoch/${epoch}`}>{epoch}</Link>],
+          ['本块提交证书', commitView, '签名者由下一个区块头的 parentSigners 永久记录；编号对应本块所在 epoch 的验证者集合'],
+          certInfo && ['证书', certInfo],
+          b.number > 0 && ['父块证书签名者', <Signers signers={parentSigners} />, '本块区块头里的 parentSigners：谁签了父块的提交证书（用于计算验证者参与率）'],
         ]} />
       </Card>
       <Card title={`交易（${txs.length}）`}>

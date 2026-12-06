@@ -72,6 +72,12 @@ indexer 用 `eth_getBlockByNumber(full)`、`eth_getTransactionReceipt`、`eth_ge
 - 调用 ecrecover（`0x01`）的合约在这条链上会得到 `address(0)`，合约页可以对此给出提示。
 - SLH-DSA 验签预编译（`0x…0901`）的调用单独标出来，方便看到链上验签的使用情况。
 
+## 5.1 M6 奖惩数据怎么来
+
+- **验证者集合**：每个 epoch 第一次遇到时调用 `pq_getValidators(epoch)`（链 2026-12-06 新增的可选参数）记录下来，用于把证书签名者编号映射到地址。区块 h 的证书对应 epoch `(h−1)/L` 的集合。
+- **结算**：在每个 epoch 的最后一块（h % L == 0），用 `eth_getStorageAt(…, h)` 读取该块之后的状态：`lastReward`、`participation(e)`、`blocks(e)`、`bond`、`jailedUntil`、`inactiveEpoch`、`burnedTotal`。存储槽为 `keccak256(tag ‖ 参数)`，与链的 `core/rewards.go` 一致（单元测试对照链代码生成的样本）。节点每块都提交状态，所以历史块的状态可读。
+- **变更与罚没**：解码发往 `0x…fa01`（验证者变更）和 `0x…fa05`（双签证据）且执行成功的系统交易。
+
 ## 6. 多机一致性
 
 各台机器的索引高度可能差一两个块，用户连续两次请求落到不同机器上，可能看到对不上的数据。处理分三层：
@@ -102,5 +108,8 @@ indexer 用 `eth_getBlockByNumber(full)`、`eth_getTransactionReceipt`、`eth_ge
 ## 9. 分期
 
 - **第一期（已完成，2026-12-06）**：indexer + 区块、交易、地址页 + 搜索，单机跑通；端到端测试 65 个检查点通过
-- **第二期**：多机部署（nginx、健康检查、Turnstile 会话）、ERC-20、验证者页、提交证书、M6 奖惩数据
-- **第三期**：合约源码验证（solc 0.8.28）、合约读写界面（接入 `pqchain-sdk`）、统计图表
+- **第二期（已完成，2026-12-06）**：多机部署（nginx、健康检查、Turnstile 会话）、ERC-20、验证者页、提交证书、M6 奖惩数据；端到端 104 个检查点通过
+- **第三期（已完成，2026-12-06）**：合约源码验证（solc 0.8.28）、合约读写界面、统计图表
+  - 合约写入不接入 `pqchain-sdk` 的私钥签名（浏览器不应接触私钥），改为调用 PQ 钱包扩展注入的 `window.pqchain`（`isPQWallet: true`，见 pure-pq-wallet 设计）；没有扩展时生成调用数据。读取走浏览器后端的 `eth_call`，前端用 ethers 的 ABI 编解码。
+  - 验证：solc-js 编译后与链上运行时代码逐字节比对，immutable 位置忽略；元数据哈希相同为“完全匹配”，不同为“部分匹配”。结果按地址存为 JSON 文件（`--verified-dir`），多机部署时需要共享或同步该目录。
+  - 统计：indexer 维护按小时的汇总表，按天的序列由小时表聚合。

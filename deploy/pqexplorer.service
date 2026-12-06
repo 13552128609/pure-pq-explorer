@@ -1,0 +1,26 @@
+# systemd unit for one explorer machine. pqnode runs on the same machine in
+# archive mode with --http 127.0.0.1:8545 (never exposed).
+[Unit]
+Description=PQ-Chain block explorer
+After=network-online.target pqnode.service
+Wants=pqnode.service
+
+[Service]
+User=pqexplorer
+ExecStart=/usr/local/bin/pqexplorer \
+  --rpc http://127.0.0.1:8545 \
+  --db /var/lib/pqexplorer/explorer.db \
+  --http 0.0.0.0:8080 \
+  --max-lag 10 \
+  --turnstile-sitekey YOUR_SITE_KEY \
+  --turnstile-secret-file /etc/pqexplorer/turnstile-secret \
+  --session-key-file /etc/pqexplorer/session-key
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pqexplorer
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

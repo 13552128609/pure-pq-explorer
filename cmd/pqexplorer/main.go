@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,6 +30,15 @@ func main() {
 		maxLag   = flag.Uint64("max-lag", 10, "/api/health returns 503 when the index is more than this many blocks behind the node")
 		noIndex  = flag.Bool("no-index", false, "serve only; do not run the indexer")
 		logLevel = flag.String("log-level", "info", "debug | info | warn | error")
+
+		tsSite   = flag.String("turnstile-sitekey", "", "Cloudflare Turnstile site key (enables the API gate together with the secret)")
+		tsSecret = flag.String("turnstile-secret-file", "", "file holding the Turnstile secret key")
+		tsVerify = flag.String("turnstile-verify-url", api.DefaultVerifyURL, "Turnstile siteverify endpoint")
+		sessKey  = flag.String("session-key-file", "", "file holding the cookie signing key; use the same file on every machine")
+		sessTTL  = flag.Duration("session-ttl", 30*time.Minute, "lifetime of the session cookie issued after a solved challenge")
+
+		solcCmd     = flag.String("solc-cmd", "node verifier/compile.mjs", "command that compiles verification requests (empty disables verification)")
+		verifiedDir = flag.String("verified-dir", "", "directory for verified contract sources (default: <db>.verified); share it between machines")
 	)
 	flag.Parse()
 	var lvl slog.Level
@@ -56,6 +66,30 @@ func main() {
 	}
 	srv := api.New(db, node, ix, ui)
 	srv.MaxLag = *maxLag
+	if *tsSecret != "" {
+		secret, err1 := os.ReadFile(*tsSecret)
+		key, err2 := os.ReadFile(*sessKey)
+		if err1 != nil || err2 != nil || *tsSite == "" || len(strings.TrimSpace(string(key))) < 16 {
+			slog.Error("turnstile gate needs --turnstile-sitekey, a readable --turnstile-secret-file and a --session-key-file of at least 16 bytes",
+				"secretErr", err1, "keyErr", err2)
+			os.Exit(2)
+		}
+		srv.Gate = &api.Gate{SiteKey: *tsSite, Secret: strings.TrimSpace(string(secret)), Key: []byte(strings.TrimSpace(string(key))),
+			TTL: *sessTTL, VerifyURL: *tsVerify}
+		slog.Info("turnstile gate enabled", "verify", *tsVerify)
+	}
+	if strings.TrimSpace(*solcCmd) != "" {
+		dir := *verifiedDir
+		if dir == "" {
+			dir = *dbPath + ".verified"
+		}
+		v, err := api.NewVerifier(strings.Fields(*solcCmd), dir)
+		if err != nil {
+			slog.Error("verified-dir", "err", err)
+			os.Exit(1)
+		}
+		srv.Verifier = v
+	}
 	hs := &http.Server{Addr: *listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	errc := make(chan error, 2)

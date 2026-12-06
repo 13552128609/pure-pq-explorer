@@ -1,0 +1,201 @@
+
+[22:16:36] ===== build =====
+[22:16:36] explorer d5c757f (+ uncommitted changes), chain ddaaa68
+[22:16:36] machine: Intel(R) Core(TM) i7-6700HQ CPU @ 2.60GHz, 8 CPUs, go1.25.5
+[22:16:36] chain binaries in /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin built 2026-12-06_22:01:15
+[22:16:36] PASS: web UI is built (make ui)
+[22:16:36] PASS: verifier dependencies installed (cd verifier && npm install)
+
+[22:16:36] ===== start a 1-validator devnet (1 s blocks) =====
+[22:16:36] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/pqwallet devnet --out /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net --validators 1 --accounts 2 --period 1 --epoch 10 --bond 100 --epoch-reward 1
+validator 0: 0x78D1057ff2D2f8BFf83d87f3316eebfc4E0baf5d  node id 0xEbc0bd686e82306fe6d9F3663Cb64f325B017981  (/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/validator0/UTC--2026-12-06T14-16-36--78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d.json)
+account 0:   0x52e70d756598eBf7cb423b8deDC107aF38824E88  (/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-36--52e70d756598ebf7cb423b8dedc107af38824e88.json)
+account 1:   0x0414BC6a28f95151e7E567EF300333862F3b1906  (/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-37--0414bc6a28f95151e7e567ef300333862f3b1906.json)
+psk:         /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/psk.txt
+genesis:     /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/genesis.json
+password:    /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt
+[22:16:41] PASS: chain reaches height 3
+
+[22:16:41] ===== generate traffic: native transfer, ERC-20 deploy, token transfer =====
+[22:16:41] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/pqwallet transfer --rpc http://127.0.0.1:18800 --key /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-36--52e70d756598ebf7cb423b8dedc107af38824e88.json --password-file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt --to 0x0414bc6a28f95151e7e567ef300333862f3b1906 --value 12.5 --wait
+tx:   0xb914b676d5db0544805f5daef8f2542e9ec22b9ba55c9fd2debbd350d4d9fdb5
+from: 0x52e70d756598eBf7cb423b8deDC107aF38824E88
+sig:  SLH-DSA-SHAKE-128s, 7856 bytes, signed+sent in 1.599s
+mined in block 0x6, status 0x1
+[22:16:44] PASS: transfer hash returned
+[22:16:44] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/pqwallet token deploy --rpc http://127.0.0.1:18800 --key /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-36--52e70d756598ebf7cb423b8dedc107af38824e88.json --password-file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt --name Explorer Test --symbol EXT --supply 1000
+tx:   0x85a4c7546a863a5a3698108214de146fcca74a66e5b7f1e5da1ad2d818678275 (gas limit 614407, 10579 bytes)
+mined in block 0x9, status 0x1, gas used 0x7d006
+token: 0x77d0a6167050a7ba5654893233fb4643c98a1730 (Explorer Test, EXT, supply 1000)
+[22:16:47] PASS: token deployed
+[22:16:47] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/pqwallet token transfer --rpc http://127.0.0.1:18800 --key /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-36--52e70d756598ebf7cb423b8dedc107af38824e88.json --password-file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt --token 0x77d0a6167050a7ba5654893233fb4643c98a1730 --to 0x0414bc6a28f95151e7e567ef300333862f3b1906 --amount 7
+tx:   0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0 (gas limit 65425, 8000 bytes)
+mined in block 0xc, status 0x1, gas used 0xd4f9
+[22:16:50] PASS: token transfer hash returned
+[22:16:50] transfer 0xb914b676d5db0544805f5daef8f2542e9ec22b9ba55c9fd2debbd350d4d9fdb5, token 0x77d0a6167050a7ba5654893233fb4643c98a1730, token transfer 0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0 in block 12
+
+[22:16:50] ===== start pqexplorer and wait for the index to catch up =====
+[22:16:51] PASS: /api/health ok
+[22:16:52] PASS: index reaches the token-transfer block + 1
+[22:16:52] $ get /api/stats dict((k, d[k]) for k in ("indexedHeight","nodeHeight","blocksTotal","txsTotal","addressesTotal","avgBlockTime","tps") if k in d)
+{"indexedHeight": 13, "nodeHeight": 13, "blocksTotal": 14, "txsTotal": 3, "addressesTotal": 3, "avgBlockTime": 1.0769230769230769, "tps": 0.21428571428571427}
+[22:16:52] PASS: blocks counter - indexed height = 1 (genesis included, one snapshot) (1)
+[22:16:52] PASS: txs counter (3)
+[22:16:52] PASS: average block time reported (x100) (114 >= 90)
+[22:16:52] PASS: validator set from the node (1)
+
+[22:16:52] ===== transaction pages =====
+[22:16:52] $ get /api/txs/0xb914b676d5db0544805f5daef8f2542e9ec22b9ba55c9fd2debbd350d4d9fdb5 d["tx"]
+{"hash": "0xb914b676d5db0544805f5daef8f2542e9ec22b9ba55c9fd2debbd350d4d9fdb5", "block": 6, "index": 0, "time": 1796566603, "from": "0x52e70d756598ebf7cb423b8dedc107af38824e88", "to": "0x0414bc6a28f95151e7e567ef300333862f3b1906", "contractAddress": null, "value": "12500000000000000000", "nonce": 0, "gas": 24000, "gasPrice": "1000000000", "gasUsed": 24000, "status": 1, "kind": "transfer", "method": "", "sigAlg": "SLH-DSA-SHAKE-128s", "sigSize": 7856, "pubKeySize": 32, "size": 7939, "inputSize": 0, "logCount": 0}
+[22:16:52] PASS: transfer kind (transfer)
+[22:16:53] PASS: transfer value (wei) (12500000000000000000)
+[22:16:53] PASS: signature algorithm (SLH-DSA-SHAKE-128s)
+[22:16:53] PASS: signature size (FIPS 205 128s) (7856)
+[22:16:53] PASS: public key size (32)
+[22:16:53] PASS: status (1)
+[22:16:53] PASS: transfer gas used = 21000 + 3000 signature surcharge (24000)
+[22:16:53] PASS: deploy kind (create)
+[22:16:53] PASS: deploy contract address (0x77d0a6167050a7ba5654893233fb4643c98a1730)
+[22:16:53] PASS: token transfer kind (call)
+[22:16:53] PASS: token transfer method selector (transfer) (0xa9059cbb)
+[22:16:53] PASS: token transfer logs read live from the node (1)
+[22:16:53] PASS: input read live from the node starts with the selector (0xa9059cbb)
+[22:16:53] PASS: unknown tx hash -> 404 (not syncing) (404)
+[22:16:53] PASS: malformed tx hash -> 400 (400)
+
+[22:16:53] ===== block pages =====
+[22:16:53] $ get /api/blocks/12 dict(number=d["block"]["number"], txs=[t["hash"] for t in d["txs"]], commit=d["commit"], parentSigners=d["parentSigners"])
+{"number": 12, "txs": ["0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0"], "commit": {"anchor": false, "signers": [{"address": "0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d", "index": 0}], "source": "childHeader"}, "parentSigners": [{"address": "0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d", "index": 0}]}
+[22:16:53] PASS: block contains the token transfer (True)
+[22:16:53] PASS: commit signers come from the child header (childHeader)
+[22:16:53] PASS: commit signer indexes ([0])
+[22:16:53] PASS: lookup by hash (12)
+[22:16:53] PASS: hash matches the node (0xaf0fd7e1315d1fc3a4c89e4a19ddd86bd86c49b2a43845e81a060705fcbda08c)
+[22:16:53] PASS: genesis commit (genesis)
+[22:16:53] PASS: finalized block is cacheable forever (public, max-age=31536000, immutable)
+[22:16:53] PASS: X-Indexed-Height header present (1)
+[22:16:53] PASS: far-future block -> 404 (404)
+[22:16:53] PASS: far-future block body is not 'syncing' (False)
+
+[22:16:53] ===== address pages =====
+[22:16:53] $ get /api/addresses/0x0414bc6a28f95151e7e567ef300333862f3b1906
+{"address": "0x0414bc6a28f95151e7e567ef300333862f3b1906", "balance": "1000012500000000000000000", "codeSize": 0, "creatorTx": null, "firstBlock": 6, "holdings": [{"token": "0x77d0a6167050a7ba5654893233fb4643c98a1730", "address": "0x0414bc6a28f95151e7e567ef300333862f3b1906", "balance": "7000000000000000000", "symbol": "EXT", "name": "Explorer Test", "decimals": 18}], "isContract": false, "nonce": "0", "txCount": 2}
+[22:16:53] PASS: receiver balance = node balance (devnet prefund + 12.5 PQC) (1000012500000000000000000)
+[22:16:54] PASS: receiver balance includes the 12.5 PQC (12500000000000000000)
+[22:16:54] PASS: receiver tx count (native transfer + token transfer it received) (2)
+[22:16:54] PASS: token contract tx count (deploy + token transfer) (2)
+[22:16:54] PASS: sender tx count (3)
+[22:16:54] PASS: contract flagged (True)
+[22:16:54] PASS: contract code size (1619 >= 1000)
+[22:16:54] PASS: address txs newest first (0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0)
+[22:16:54] PASS: address txs page 2 via cursor (0x85a4c7546a863a5a3698108214de146fcca74a66e5b7f1e5da1ad2d818678275)
+[22:16:54] PASS: validator's proposed blocks (15 >= 14)
+
+[22:16:54] ===== paging =====
+[22:16:54] page 1 [15, 14, 13, 12, 11], page 2 [10, 9, 8, 7, 6]
+[22:16:54] PASS: page 2 continues page 1 without gaps (True)
+[22:16:54] PASS: tx list newest first (0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0)
+[22:16:54] PASS: bad cursor -> 400 (400)
+
+[22:16:54] ===== search =====
+[22:16:54] PASS: block number (block:12)
+[22:16:54] PASS: tx hash (tx)
+[22:16:54] PASS: tx hash without 0x, upper case (0xb914b676d5db0544805f5daef8f2542e9ec22b9ba55c9fd2debbd350d4d9fdb5)
+[22:16:54] PASS: block hash (block:12)
+[22:16:55] PASS: address (address)
+[22:16:55] PASS: garbage -> 404 (404)
+
+[22:16:55] ===== embedded web UI =====
+[22:16:55] PASS: index page served
+[22:16:55] PASS: client-side route falls back to index.html
+[22:16:55] PASS: hashed assets cached forever (public, max-age=31536000, immutable)
+[22:16:55] PASS: unknown API path -> 404 JSON (404)
+
+[22:16:55] ===== phase 2: ERC-20 index =====
+[22:16:55] PASS: token listed (EXT)
+[22:16:55] PASS: token count (1)
+[22:16:55] PASS: token decimals (18)
+[22:16:55] PASS: token total supply (live) (1000000000000000000000)
+[22:16:55] PASS: token transfers (mint + transfer) (2)
+[22:16:55] PASS: holders (2)
+[22:16:55] PASS: top holder balance (1000 - 7) (993000000000000000000)
+[22:16:55] PASS: receiver holding (7000000000000000000)
+[22:16:55] PASS: holder balance matches balanceOf on the node (7000000000000000000)
+[22:16:55] PASS: tx page decodes the token transfer (7000000000000000000 EXT)
+[22:16:55] PASS: receiver sees the token transfer (0x077e1db102c6e7c465edf6fd1a643f75d1e7e349a46da1779f9173ec26204cb0)
+[22:16:55] PASS: mint is from the zero address (0x0000000000000000000000000000000000000000)
+
+[22:16:55] ===== phase 2: validator sets, epoch settlement and slashing =====
+[22:16:55] PASS: node answers pq_getValidators(epoch)
+[22:17:00] PASS: two epochs settled and indexed (block 21)
+[22:17:00] $ get /api/epochs/1
+{"epoch": 1, "rewards": [{"epoch": 1, "validator": "0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d", "index": 0, "reward": "1000046342850000000", "participation": 10, "blocks": 10, "bond": "100000000000000000000", "jailed": false, "inactive": false}], "settlement": {"epoch": 1, "endBlock": 20, "blocks": 10, "rewardTotal": "1000046342850000000", "burnedTotal": "0", "time": 1796566618}, "valset": {"epoch": 1, "quorum": 1, "validators": [{"address": "0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d", "alg": "SLH-DSA-SHAKE-128f", "nodeId": "0xebc0bd686e82306fe6d9f3663cb64f325b017981"}]}}
+[22:17:00] PASS: epoch 1 settled at block 20 (20)
+[22:17:00] PASS: epoch 1 valset recorded (0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d)
+[22:17:01] PASS: full participation counted (participation = blocks = 10) (10/10)
+[22:17:01] PASS: epoch 1 reward >= 1 PQC minted per epoch (in 1e15) (1000 >= 1000)
+[22:17:01] PASS: settled epoch is immutable (public, max-age=31536000, immutable)
+[22:17:01] PASS: bond in settlement (100 PQC) (100000000000000000000)
+[22:17:01] PASS: status passes big integers as exact strings (100000000000000000000)
+[22:17:01] PASS: block signers carry validator addresses (0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d)
+[22:17:01] PASS: epoch-end block is an anchor with its full certificate (True True)
+[22:17:01] PASS: ordinary block's certificate pruned (False False)
+[22:17:01] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/doublesign --key /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/validator0/UTC--2026-12-06T14-16-36--78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d.json --password-file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt --chainid 7777 --height 21 --out /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/evidence.json
+wrote conflicting precommits of 0x78D1057ff2D2f8BFf83d87f3316eebfc4E0baf5d at height 21 to /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/evidence.json
+[22:17:01] $ /home/jacob/wanchain/pure-pq-explorer/tests/.work/chain-bin/pqwallet evidence-submit --rpc http://127.0.0.1:18800 --file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/evidence.json --key /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/keystore/UTC--2026-12-06T14-16-36--52e70d756598ebf7cb423b8dedc107af38824e88.json --password-file /home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/net/password.txt
+evidence tx 0xc558682c8db9b0097e3c20a802db8b02cba9ba54fc52b9a8fa04674ab3262d20 against 0x78D1057ff2D2f8BFf83d87f3316eebfc4E0baf5d (height 21, round 0)
+included in block 0x19
+[22:17:04] PASS: slash event indexed
+[22:17:04] PASS: slashed validator (0x78d1057ff2d2f8bff83d87f3316eebfc4e0baf5d)
+[22:17:04] PASS: bond after the 10% slash (live) (90000000000000000000)
+[22:17:05] PASS: jailed (live) (True)
+[22:17:21] PASS: next settlement indexed (block 40)
+[22:17:21] PASS: jailed validator gets nothing in epoch 3 (0 jailed=True)
+[22:17:21] PASS: settled bond reflects the slash (90000000000000000000)
+
+[22:17:21] ===== phase 2: Turnstile session gate (fake siteverify) =====
+[22:17:21] PASS: gated instance up
+[22:17:21] PASS: config announces the gate (True site-key)
+[22:17:21] PASS: API without session -> 401 (401)
+[22:17:21] PASS: health stays open (200)
+[22:17:21] PASS: pages stay open (200)
+[22:17:21] PASS: wrong token -> 403 (403)
+[22:17:21] PASS: good token sets an HttpOnly cookie
+[22:17:21] PASS: API with the cookie -> 200 (200)
+
+[22:17:22] ===== phase 3: contract source verification (solc-js 0.8.28) =====
+[22:17:22] PASS: unverified contract -> 404 (404)
+{"compiledSize":3287,"detail":"the compiled runtime code differs from the code deployed at this address; check the compiler settings (optimizer, runs, EVM version) and the contract name","error":"bytecode does not match","onchainSize":1619}
+
+[22:17:22] PASS: wrong optimizer setting is rejected (bytecode differs) (422)
+{"compiler":"0.8.28+commit.7893614a.Emscripten.clang","match":"full","name":"PQToken","ok":true}
+
+[22:17:24] PASS: matching source and settings verify (200)
+[22:17:24] PASS: full match (metadata hash identical) (full)
+[22:17:24] PASS: verified contract served with its ABI (totalSupply)
+[22:17:24] PASS: address page shows the verified name (PQToken)
+[22:17:24] PASS: read call through the explorer (totalSupply) (1000000000000000000000)
+[22:17:24] PASS: read call refused for an unverified address (404)
+[22:17:24] PASS: verify needs contract code (400)
+
+[22:17:24] ===== phase 3: statistics =====
+[22:17:24] $ get /api/charts?unit=hour d["points"][-1]
+{"t": 1796565600, "blocks": 44, "txs": 4, "gasUsed": 1161283, "size": 78019, "tokenTransfers": 2, "newAddresses": 4, "avgBlockTime": 1.0930232558139534}
+[22:17:24] PASS: hourly tx counts add up to the tx total (4)
+[22:17:24] PASS: hourly block counts add up to the block total (44)
+[22:17:25] PASS: daily series aggregates the same blocks (44)
+[22:17:25] PASS: token transfers counted (2)
+
+[22:17:25] ===== restart: resumes from the stored height, no duplicates =====
+[22:17:25] PASS: /api/health ok after restart
+[22:17:28] PASS: index keeps growing (47 >= 44)
+[22:17:28] PASS: no duplicate blocks after restart (counter - height = 1) (1)
+[22:17:28] PASS: txs counter unchanged (4)
+
+[22:17:28] ===== wrong chain is refused =====
+time=2026-12-06T22:17:28.387+08:00 level=INFO msg="explorer listening" http=127.0.0.1:18880 rpc=http://127.0.0.1:18800 db=/home/jacob/wanchain/pure-pq-explorer/tests/.work/e2e/explorer.db
+time=2026-12-06T22:17:28.388+08:00 level=ERROR msg=stopped err="database was built for genesis 0xdead but the node's genesis is 0x9897614d1f1c4a645245948d2e766961ee5ffea91e572fc079024469482713eb; use a new --db"
+[22:17:28] PASS: explorer exits with a genesis mismatch error
+[22:17:28] PASS: no errors in explorer log
+
+[22:17:28] RESULT: e2e PASSED (118 checks)

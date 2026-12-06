@@ -13,13 +13,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wanchain/pure-pq-explorer/chain"
 	"github.com/wanchain/pure-pq-explorer/rpc"
 	"github.com/wanchain/pure-pq-explorer/store"
 )
 
 const (
-	ValidatorSysAddress = "0x000000000000000000000000000000000000fa01"
-	EvidenceAddress     = "0x000000000000000000000000000000000000fa05"
+	ValidatorSysAddress = chain.ValidatorSysAddress
+	EvidenceAddress     = chain.EvidenceAddress
 )
 
 type Indexer struct {
@@ -29,11 +30,19 @@ type Indexer struct {
 	workers  int
 	nodeHead atomic.Uint64
 	log      *slog.Logger
+
+	epochLength   atomic.Uint64   // from the node; 0 disables epoch records
+	knownTokens   map[string]bool // token contracts already in the store
+	noEpochValset bool            // node lacks pq_getValidators(epoch); warned once
 }
 
 func New(node *rpc.Client, db *store.Store, poll time.Duration) *Indexer {
-	return &Indexer{node: node, db: db, poll: poll, workers: 8, log: slog.Default().With("module", "indexer")}
+	return &Indexer{node: node, db: db, poll: poll, workers: 8, knownTokens: map[string]bool{},
+		log: slog.Default().With("module", "indexer")}
 }
+
+// EpochLength is the chain's epoch length in blocks (0 until known).
+func (ix *Indexer) EpochLength() uint64 { return ix.epochLength.Load() }
 
 // NodeHead is the node's latest block number as last seen by the indexer.
 func (ix *Indexer) NodeHead() uint64 { return ix.nodeHead.Load() }
@@ -47,6 +56,11 @@ func (ix *Indexer) CheckGenesis(ctx context.Context) error {
 	}
 	if g == nil {
 		return fmt.Errorf("node has no genesis block")
+	}
+	if v, err := ix.node.Validators(ctx); err == nil {
+		ix.epochLength.Store(v.EpochLength)
+	} else {
+		ix.log.Warn("cannot read epoch length; validator and reward records disabled", "err", err)
 	}
 	have, err := ix.db.Meta(ctx, "genesis")
 	if err != nil {
@@ -138,7 +152,11 @@ func (ix *Indexer) IndexBlock(ctx context.Context, n uint64) error {
 		}
 	}
 	blk, txs := Convert(b, receipts)
-	return ix.db.WriteBlock(ctx, blk, txs)
+	d, err := ix.enrich(ctx, b, receipts, blk, txs)
+	if err != nil {
+		return fmt.Errorf("block %d: %w", n, err)
+	}
+	return ix.db.WriteBlockData(ctx, d)
 }
 
 // Convert maps node JSON to store rows. Addresses and hashes are lower-cased.
