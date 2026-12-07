@@ -39,6 +39,26 @@ yesno() {
   ans="${ans:-$def}"
   [[ "$ans" =~ ^[Yy] ]]
 }
+# ---------------------------------------------------------------- self-update
+# Pull this repo first (fast-forward only). If that brought new commits,
+# restart with the new install.sh so the rest runs on the updated code.
+if [[ -z "${PQX_SELF_UPDATED:-}" && -d "$SRC/.git" ]] && command -v git >/dev/null; then
+  if git -C "$SRC" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    say "更新 pure-pq-explorer 源码 ($SRC)"
+    before="$(git -C "$SRC" rev-parse HEAD)"
+    if git -C "$SRC" pull --ff-only; then
+      if [[ "$(git -C "$SRC" rev-parse HEAD)" != "$before" ]]; then
+        say "已更新到 $(git -C "$SRC" log --oneline -1)，用新的 install.sh 重新开始"
+        PQX_SELF_UPDATED=1 exec bash "$SRC/install.sh" "$@"
+      fi
+    else
+      warn "git pull 失败 (本地有改动或和远端分叉)，按现有代码安装"
+    fi
+  else
+    warn "$SRC 当前分支没有上游分支，跳过 git pull"
+  fi
+fi
+
 abspath() { local p="${1/#\~/$HOME}"; [[ "$p" == /* ]] || p="$PWD/$p"; printf '%s' "$p"; }
 rpc_up()  { curl -s -m 3 -H 'Content-Type: application/json' \
               -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' "$1" 2>/dev/null; }
