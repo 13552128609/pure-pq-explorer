@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# One-step installer for the PQ-Chain block explorer.
+# One-step installer for the PQ-Chain block explorer and, optionally, the
+# archive node that feeds it.
 #
 #   ./install.sh        ask for every setting (Enter keeps the default)
 #   ./install.sh -y     take all defaults without asking
 #
-# Everything (binary, verifier, config, database, logs) goes into one
-# directory, default ~/pqexplorer. The explorer runs as the current user; no
-# system users, no systemd. Run it again to upgrade or change settings: the
-# database and keys are kept, the current answers become the defaults.
+# Everything (binaries, verifier, config, node data, database, logs) goes into
+# one directory, default ~/pqexplorer. Both programs run as the current user;
+# no system users, no systemd. Run it again to upgrade or change settings:
+# node data, database and keys are kept, the current answers become the
+# defaults.
 #
-# Defaults can be preset with PQX_DIR, PQX_RPC and PQX_HTTP.
+# Defaults can be preset with PQX_DIR, PQX_NODE (1/0), PQX_PQNODE (pqnode
+# binary or pure-pq-chain source dir), PQX_GENESIS, PQX_PEERS, PQX_RPC and
+# PQX_HTTP.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,26 +38,68 @@ yesno() {
   ans="${ans:-$def}"
   [[ "$ans" =~ ^[Yy] ]]
 }
+abspath() { local p="${1/#\~/$HOME}"; [[ "$p" == /* ]] || p="$PWD/$p"; printf '%s' "$p"; }
+rpc_up()  { curl -s -m 3 -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' "$1" 2>/dev/null; }
 
 # ---------------------------------------------------------------- directory
 echo "PQ-Chain 区块浏览器安装"
 echo "------------------------"
 ask DIR "安装目录" "${PQX_DIR:-$HOME/pqexplorer}"
-DIR="${DIR/#\~/$HOME}"
-[[ "$DIR" == /* ]] || DIR="$PWD/$DIR"
+DIR="$(abspath "$DIR")"
 [[ "$DIR" =~ [[:space:]] ]] && die "安装目录不能包含空格: $DIR"
 CONF="$DIR/config/explorer.env"
 
 # Earlier answers become the defaults on a re-run.
 RPC="" HTTP="" MAX_LAG=10 LOG_LEVEL=info VERIFY=1 TURNSTILE_SITEKEY="" EXTRA_ARGS=""
+NODE="" NODE_RPC_PORT=8545 NODE_P2P_PORT=30333 NODE_PEERS="" NODE_EXTRA_ARGS=""
 if [[ -f "$CONF" ]]; then
   say "发现已有安装，沿用 $CONF 中的设置作为默认值"
   # shellcheck disable=SC1090
   source "$CONF"
 fi
 
-# ---------------------------------------------------------------- settings
-ask RPC  "归档节点 RPC 地址" "${PQX_RPC:-${RPC:-http://127.0.0.1:8545}}"
+# ---------------------------------------------------------------- node
+NODE_DEF=y; [[ "${PQX_NODE:-$NODE}" == 0 ]] && NODE_DEF=n
+PQNODE_FROM=""
+if yesno "在本机安装并运行归档节点 pqnode (已有节点就选 n)" "$NODE_DEF"; then
+  NODE=1
+  def=""
+  if [[ -n "${PQX_PQNODE:-}" ]]; then def="$PQX_PQNODE"
+  elif [[ -f "$SRC/../pure-pq-chain/go.mod" ]]; then def="$(cd "$SRC/../pure-pq-chain" && pwd)"
+  elif command -v pqnode >/dev/null; then def="$(command -v pqnode)"
+  elif [[ -x "$DIR/bin/pqnode" ]]; then def="keep"
+  fi
+  ask PQNODE_FROM "pqnode 来源: pure-pq-chain 源码目录 (会编译) 或 pqnode 程序路径${def:+, keep=保留已安装的}" "$def"
+  if [[ "$PQNODE_FROM" == keep ]]; then
+    [[ -x "$DIR/bin/pqnode" ]] || die "安装目录里还没有 pqnode，请给出源码目录或程序路径"
+  else
+    [[ -n "$PQNODE_FROM" ]] || die "需要 pqnode 的来源"
+    PQNODE_FROM="$(abspath "$PQNODE_FROM")"
+    [[ -f "$PQNODE_FROM/go.mod" || -x "$PQNODE_FROM" ]] || die "$PQNODE_FROM 既不是 pure-pq-chain 源码目录，也不是可执行的 pqnode"
+  fi
+
+  GEN_DEF="${PQX_GENESIS:-}"
+  [[ -z "$GEN_DEF" && -f "$DIR/node/genesis.json" ]] && GEN_DEF="$DIR/node/genesis.json"
+  ask GENESIS "链的创世文件 genesis.json (由链的运营方提供)" "$GEN_DEF"
+  [[ -n "$GENESIS" ]] || die "需要创世文件 (-y 模式下用 PQX_GENESIS 指定)"
+  GENESIS="$(abspath "$GENESIS")"
+  [[ -f "$GENESIS" ]] || die "找不到创世文件 $GENESIS"
+  if [[ -d "$DIR/node/data/chaindata" && -f "$DIR/node/genesis.json" ]] && ! cmp -s "$GENESIS" "$DIR/node/genesis.json"; then
+    die "创世文件和已有节点数据不一致。确实要换链，先停止并删除 $DIR/node/data 和 $DIR/data/explorer.db*"
+  fi
+
+  ask NODE_PEERS "种子节点, host:port, 多个用逗号分隔 (由链的运营方提供)" "${PQX_PEERS:-$NODE_PEERS}"
+  [[ -n "$NODE_PEERS" ]] || warn "没有种子节点，节点无法从网络同步"
+  ask NODE_RPC_PORT "节点 RPC 端口 (只监听 127.0.0.1)" "$NODE_RPC_PORT"
+  ask NODE_P2P_PORT "节点 P2P 端口" "$NODE_P2P_PORT"
+  RPC="http://127.0.0.1:$NODE_RPC_PORT"
+else
+  NODE=0
+  ask RPC "归档节点 RPC 地址" "${PQX_RPC:-${RPC:-http://127.0.0.1:8545}}"
+fi
+
+# ---------------------------------------------------------------- explorer
 ask HTTP "浏览器监听地址 (只在本机访问填 127.0.0.1:8080)" "${PQX_HTTP:-${HTTP:-0.0.0.0:8080}}"
 
 TS_DEF=n; [[ -n "$TURNSTILE_SITEKEY" ]] && TS_DEF=y
@@ -82,7 +128,14 @@ if command -v crontab >/dev/null && yesno "开机自动启动 (写入当前用�
 
 echo
 echo "  安装目录   $DIR"
-echo "  节点 RPC   $RPC"
+if [[ "$NODE" == 1 ]]; then
+  echo "  归档节点   本机安装 (来源 $PQNODE_FROM)"
+  echo "    创世文件 $GENESIS"
+  echo "    种子节点 ${NODE_PEERS:-无}"
+  echo "    端口     RPC 127.0.0.1:$NODE_RPC_PORT, P2P $NODE_P2P_PORT"
+else
+  echo "  节点 RPC   $RPC (已有节点)"
+fi
 echo "  监听地址   $HTTP"
 echo "  人机验证   $([[ -n "$TURNSTILE_SITEKEY" ]] && echo "开启 ($TURNSTILE_SITEKEY)" || echo 关闭)"
 echo "  合约验证   $([[ "$VERIFY" == 1 ]] && echo 开启 || echo 关闭)"
@@ -96,31 +149,54 @@ command -v npm  >/dev/null || die "找不到 npm (构建网页界面需要 Node.
 command -v curl >/dev/null || die "找不到 curl"
 NODE_BIN="$(command -v node)"
 
-say "检查节点 $RPC"
-if out=$(curl -s -m 5 -H 'Content-Type: application/json' \
-      -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' "$RPC") \
-   && [[ "$out" == *'"result"'* ]]; then
-  height=$(sed -E 's/.*"result":"(0x[0-9a-fA-F]+)".*/\1/' <<<"$out")
-  echo "    节点在线，当前高度 $((height))"
+running() { [[ -f "$DIR/run/$1.pid" ]] && kill -0 "$(cat "$DIR/run/$1.pid")" 2>/dev/null; }
+
+if [[ "$NODE" == 1 ]]; then
+  if ! running pqnode && [[ -n "$(rpc_up "$RPC")" ]]; then
+    die "127.0.0.1:$NODE_RPC_PORT 已经有程序在监听 (可能是另一个节点)。换一个 RPC 端口，或者选择使用已有节点"
+  fi
 else
-  warn "连不上 $RPC 。浏览器启动时节点必须在线 (归档模式 pqnode --mode archive)。"
-  yesno "仍然继续安装" n || exit 1
+  say "检查节点 $RPC"
+  out="$(rpc_up "$RPC")"
+  if [[ "$out" == *'"result"'* ]]; then
+    height=$(sed -E 's/.*"result":"(0x[0-9a-fA-F]+)".*/\1/' <<<"$out")
+    echo "    节点在线，当前高度 $((height))"
+  else
+    warn "连不上 $RPC 。浏览器启动时节点必须在线 (归档模式 pqnode --mode archive)。"
+    yesno "仍然继续安装" n || exit 1
+  fi
 fi
 
 # ---------------------------------------------------------------- build
-say "构建 (网页界面 + 浏览器程序)"
+say "构建浏览器 (网页界面 + 程序)"
 make -C "$SRC" ui build
+
+if [[ "$NODE" == 1 && "$PQNODE_FROM" != keep && -f "$PQNODE_FROM/go.mod" ]]; then
+  say "编译 pqnode ($PQNODE_FROM)"
+  mkdir -p "$DIR/bin"
+  (cd "$PQNODE_FROM" && GOPROXY="${GOPROXY:-https://goproxy.cn,direct}" go build -o "$DIR/bin/pqnode.new" ./cmd/pqnode)
+fi
 
 # ---------------------------------------------------------------- install
 mkdir -p "$DIR"/{bin,config,data,logs,run}
 chmod 700 "$DIR/config"
 
-if [[ -f "$DIR/run/pqexplorer.pid" ]] && kill -0 "$(cat "$DIR/run/pqexplorer.pid")" 2>/dev/null; then
-  say "停止正在运行的浏览器"
+if [[ -x "$DIR/pqexplorer.sh" ]] && { running pqexplorer || running pqnode; }; then
+  say "停止正在运行的程序"
   "$DIR/pqexplorer.sh" stop || true
 fi
 
 install -m 755 "$SRC/bin/pqexplorer" "$DIR/bin/pqexplorer"
+
+if [[ "$NODE" == 1 ]]; then
+  mkdir -p "$DIR/node/data"
+  if [[ -f "$DIR/bin/pqnode.new" ]]; then
+    mv "$DIR/bin/pqnode.new" "$DIR/bin/pqnode"
+  elif [[ "$PQNODE_FROM" != keep ]]; then
+    install -m 755 "$PQNODE_FROM" "$DIR/bin/pqnode"
+  fi
+  [[ "$GENESIS" == "$DIR/node/genesis.json" ]] || install -m 644 "$GENESIS" "$DIR/node/genesis.json"
+fi
 
 if [[ "$VERIFY" == 1 ]]; then
   say "安装合约验证编译器 (solc-js)"
@@ -137,8 +213,20 @@ fi
 
 ( umask 077
 cat > "$CONF" <<EOF
-# pqexplorer settings, read by pqexplorer.sh at every start.
+# Settings read by pqexplorer.sh at every start.
 # Edit and run "$DIR/pqexplorer.sh restart", or run install.sh again.
+
+# ---- archive node (NODE=1: pqnode runs from this directory)
+NODE=$NODE
+NODE_RPC_PORT=$NODE_RPC_PORT
+NODE_P2P_PORT=$NODE_P2P_PORT
+# seed nodes, host:port, comma separated
+NODE_PEERS="$NODE_PEERS"
+# any other pqnode flags
+NODE_EXTRA_ARGS="$NODE_EXTRA_ARGS"
+
+# ---- explorer
+# JSON-RPC of the archive node the explorer reads
 RPC="$RPC"
 HTTP="$HTTP"
 # /api/health returns 503 when the index is more than this many blocks behind
@@ -156,18 +244,62 @@ EOF
 
 cat > "$DIR/pqexplorer.sh" <<'EOF'
 #!/usr/bin/env bash
-# Control script for the explorer: start | stop | restart | status | log
+# Control script for the explorer and its archive node.
+#   start | stop | restart | status | log [node]
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PID="$DIR/run/pqexplorer.pid"
-LOG="$DIR/logs/pqexplorer.log"
 # shellcheck disable=SC1091
 source "$DIR/config/explorer.env"
 
-running() { [[ -f "$PID" ]] && kill -0 "$(cat "$PID")" 2>/dev/null; }
+pidf()    { echo "$DIR/run/$1.pid"; }
+logf()    { echo "$DIR/logs/$1.log"; }
+running() { [[ -f "$(pidf "$1")" ]] && kill -0 "$(cat "$(pidf "$1")")" 2>/dev/null; }
+height()  { curl -s -m 3 -H 'Content-Type: application/json' \
+              -d '{"jsonrpc":"2.0","id":1,"method":"eth_blockNumber","params":[]}' "$RPC" 2>/dev/null \
+            | sed -nE 's/.*"result":"(0x[0-9a-fA-F]+)".*/\1/p'; }
 
-start() {
-  if running; then echo "已在运行 (pid $(cat "$PID"))"; return 0; fi
+# launch NAME CMD...   — start in the background, check it is still up after 2s
+launch() {
+  local name="$1"; shift
+  if running "$name"; then echo "$name 已在运行 (pid $(cat "$(pidf "$name")"))"; return 0; fi
+  local log; log="$(logf "$name")"
+  # keep one old log; a new one starts once the current passes 100 MB
+  if [[ -f "$log" && $(stat -c %s "$log") -gt 104857600 ]]; then mv "$log" "$log.1"; fi
+  cd "$DIR"
+  nohup "$@" >>"$log" 2>&1 &
+  echo $! > "$(pidf "$name")"
+  sleep 2
+  if running "$name"; then
+    echo "$name 已启动 (pid $(cat "$(pidf "$name")"))，日志 $log"
+  else
+    echo "$name 启动失败，日志末尾:"; tail -n 5 "$log"; rm -f "$(pidf "$name")"; return 1
+  fi
+}
+
+halt() {
+  local name="$1"
+  if ! running "$name"; then rm -f "$(pidf "$name")"; return 0; fi
+  local p; p=$(cat "$(pidf "$name")"); kill "$p"
+  for _ in $(seq 1 100); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+  if kill -0 "$p" 2>/dev/null; then kill -9 "$p"; fi
+  rm -f "$(pidf "$name")"; echo "$name 已停止"
+}
+
+start_node() {
+  [[ "$NODE" == 1 ]] || return 0
+  # a unix socket path must stay under ~108 bytes; skip IPC in very deep dirs
+  local ipc=(); [[ ${#DIR} -gt 80 ]] && ipc=(--ipcdisable)
+  # shellcheck disable=SC2086
+  launch pqnode "$DIR/bin/pqnode" --datadir "$DIR/node/data" --genesis "$DIR/node/genesis.json" \
+    --mode archive --http "127.0.0.1:$NODE_RPC_PORT" --p2p "0.0.0.0:$NODE_P2P_PORT" \
+    --peers "$NODE_PEERS" "${ipc[@]}" $NODE_EXTRA_ARGS
+}
+
+start_explorer() {
+  # the explorer exits at startup if the node does not answer, so wait for it
+  local i
+  for i in $(seq 1 30); do [[ -n "$(height)" ]] && break; sleep 1; done
+  if [[ -z "$(height)" ]]; then echo "节点 $RPC 没有响应，浏览器未启动"; return 1; fi
   local args=(--rpc "$RPC" --db "$DIR/data/explorer.db" --http "$HTTP"
               --max-lag "$MAX_LAG" --log-level "$LOG_LEVEL"
               --verified-dir "$DIR/data/verified")
@@ -181,41 +313,33 @@ start() {
            --turnstile-secret-file "$DIR/config/turnstile-secret"
            --session-key-file "$DIR/config/session-key")
   fi
-  # keep one old log; a new one starts once the current passes 100 MB
-  if [[ -f "$LOG" && $(stat -c %s "$LOG") -gt 104857600 ]]; then mv "$LOG" "$LOG.1"; fi
-  cd "$DIR"
   # shellcheck disable=SC2086
-  nohup "$DIR/bin/pqexplorer" "${args[@]}" $EXTRA_ARGS >>"$LOG" 2>&1 &
-  echo $! > "$PID"
-  sleep 2
-  if running; then
-    echo "已启动 (pid $(cat "$PID"))，日志 $LOG"
-  else
-    echo "启动失败，日志末尾:"; tail -n 5 "$LOG"; rm -f "$PID"; return 1
-  fi
-}
-
-stop() {
-  if ! running; then echo "未运行"; rm -f "$PID"; return 0; fi
-  local p; p=$(cat "$PID"); kill "$p"
-  for _ in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
-  kill -0 "$p" 2>/dev/null && kill -9 "$p"
-  rm -f "$PID"; echo "已停止"
+  launch pqexplorer "$DIR/bin/pqexplorer" "${args[@]}" $EXTRA_ARGS
 }
 
 status() {
-  if running; then echo "运行中 (pid $(cat "$PID"))"; else echo "未运行"; return 1; fi
-  local host="${HTTP%:*}"; [[ -z "$host" || "$host" == 0.0.0.0 ]] && host=127.0.0.1
-  curl -s -m 3 "http://$host:${HTTP##*:}/api/health" && echo || echo "健康检查无响应"
+  local rc=0 h
+  if [[ "$NODE" == 1 ]]; then
+    if running pqnode; then
+      h="$(height)"
+      echo "pqnode     运行中 (pid $(cat "$(pidf pqnode)"))，高度 $([[ -n "$h" ]] && echo $((h)) || echo 未知)"
+    else echo "pqnode     未运行"; rc=1; fi
+  fi
+  if running pqexplorer; then
+    echo -n "pqexplorer 运行中 (pid $(cat "$(pidf pqexplorer)")) "
+    local host="${HTTP%:*}"; [[ -z "$host" || "$host" == 0.0.0.0 ]] && host=127.0.0.1
+    curl -s -m 3 "http://$host:${HTTP##*:}/api/health" && echo || echo "健康检查无响应"
+  else echo "pqexplorer 未运行"; rc=1; fi
+  return $rc
 }
 
 case "${1:-}" in
-  start) start ;;
-  stop) stop ;;
-  restart) stop; start ;;
-  status) status ;;
-  log) tail -n 50 -f "$LOG" ;;
-  *) echo "用法: $0 {start|stop|restart|status|log}"; exit 2 ;;
+  start)   start_node; start_explorer ;;
+  stop)    halt pqexplorer; halt pqnode; echo "已停止" ;;
+  restart) halt pqexplorer; halt pqnode; start_node; start_explorer ;;
+  status)  status ;;
+  log)     if [[ "${2:-}" == node ]]; then tail -n 50 -f "$(logf pqnode)"; else tail -n 50 -f "$(logf pqexplorer)"; fi ;;
+  *) echo "用法: $0 {start|stop|restart|status|log [node]}"; exit 2 ;;
 esac
 EOF
 chmod 755 "$DIR/pqexplorer.sh"
@@ -230,7 +354,7 @@ if command -v crontab >/dev/null; then
 fi
 
 # ---------------------------------------------------------------- start
-say "启动浏览器"
+say "启动"
 "$DIR/pqexplorer.sh" start
 sleep 1
 "$DIR/pqexplorer.sh" status || true
@@ -240,8 +364,11 @@ cat <<EOF
 
 安装完成。
   网页        http://<本机地址>:$port/
-  管理命令    $DIR/pqexplorer.sh {start|stop|restart|status|log}
+  管理命令    $DIR/pqexplorer.sh {start|stop|restart|status|log [node]}
   设置文件    $CONF
-  数据库      $DIR/data/explorer.db
-首次启动会从创世块开始索引，status 输出的 lag 降到 0 即同步完成。
 EOF
+if [[ "$NODE" == 1 ]]; then
+  echo "节点需要先从种子节点同步区块，浏览器随后跟着索引；status 里节点高度追上链、浏览器 lag 为 0 即同步完成。"
+else
+  echo "首次启动会从创世块开始索引，status 输出的 lag 降到 0 即同步完成。"
+fi
