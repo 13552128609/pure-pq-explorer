@@ -1,0 +1,26 @@
+# systemd unit for the archive node that feeds one explorer machine.
+# It follows the chain over public P2P links (no validator key, no PSK) and
+# keeps every block (--mode archive). JSON-RPC listens on localhost only.
+[Unit]
+Description=PQ-Chain archive node (explorer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pqnode
+ExecStart=/usr/local/bin/pqnode \
+  --datadir /var/lib/pqnode \
+  --genesis /etc/pqnode/genesis.json \
+  --mode archive \
+  --http 127.0.0.1:8545 \
+  --p2p 0.0.0.0:30333 \
+  --peers seed1.example.org:30333,seed2.example.org:30333
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/pqnode
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

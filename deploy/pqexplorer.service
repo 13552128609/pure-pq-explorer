@@ -1,5 +1,6 @@
 # systemd unit for one explorer machine. pqnode runs on the same machine in
-# archive mode with --http 127.0.0.1:8545 (never exposed).
+# archive mode with --http 127.0.0.1:8545 (never exposed); see pqnode.service.
+# Remove the three --turnstile/--session lines to run without the API gate.
 [Unit]
 Description=PQ-Chain block explorer
 After=network-online.target pqnode.service
@@ -7,14 +8,19 @@ Wants=pqnode.service
 
 [Service]
 User=pqexplorer
+WorkingDirectory=/var/lib/pqexplorer
 ExecStart=/usr/local/bin/pqexplorer \
   --rpc http://127.0.0.1:8545 \
   --db /var/lib/pqexplorer/explorer.db \
   --http 0.0.0.0:8080 \
   --max-lag 10 \
+  --solc-cmd "node /opt/pqexplorer/verifier/compile.mjs" \
+  --verified-dir /var/lib/pqexplorer/verified \
   --turnstile-sitekey YOUR_SITE_KEY \
   --turnstile-secret-file /etc/pqexplorer/turnstile-secret \
   --session-key-file /etc/pqexplorer/session-key
+# The explorer exits when the node is unreachable at startup or belongs to
+# another chain; Restart retries the first case, the log shows the second.
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
