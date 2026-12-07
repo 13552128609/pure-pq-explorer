@@ -11,9 +11,10 @@
 # node data, database and keys are kept, the current answers become the
 # defaults.
 #
-# Defaults can be preset with PQX_DIR, PQX_NODE (1/0), PQX_PQNODE (pqnode
-# binary or pure-pq-chain source dir), PQX_GENESIS, PQX_PEERS, PQX_RPC and
-# PQX_HTTP.
+# Defaults can be preset with PQX_DIR, PQX_NODE (1/0), PQX_PQNODE (git URL,
+# pure-pq-chain source dir, pqnode binary or "keep"), PQX_CHAIN_REPO (URL
+# cloned to ../pure-pq-chain when there is no checkout), PQX_GENESIS,
+# PQX_PEERS, PQX_RPC and PQX_HTTP.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -61,18 +62,34 @@ fi
 
 # ---------------------------------------------------------------- node
 NODE_DEF=y; [[ "${PQX_NODE:-$NODE}" == 0 ]] && NODE_DEF=n
-PQNODE_FROM=""
+PQNODE_FROM="" CLONE_URL=""
+CHAIN_DIR="$(dirname "$SRC")/pure-pq-chain"
+CHAIN_REPO="${PQX_CHAIN_REPO:-https://github.com/13552128609/pure-pq-chain.git}"
 if yesno "在本机安装并运行归档节点 pqnode (已有节点就选 n)" "$NODE_DEF"; then
   NODE=1
-  def=""
+  # Without a local checkout the default is to clone pure-pq-chain next to
+  # this repo (../pure-pq-chain) and build pqnode from it.
   if [[ -n "${PQX_PQNODE:-}" ]]; then def="$PQX_PQNODE"
-  elif [[ -f "$SRC/../pure-pq-chain/go.mod" ]]; then def="$(cd "$SRC/../pure-pq-chain" && pwd)"
-  elif command -v pqnode >/dev/null; then def="$(command -v pqnode)"
-  elif [[ -x "$DIR/bin/pqnode" ]]; then def="keep"
+  elif [[ -f "$CHAIN_DIR/go.mod" ]]; then def="$CHAIN_DIR"
+  else def="$CHAIN_REPO"
   fi
-  ask PQNODE_FROM "pqnode 来源: pure-pq-chain 源码目录 (会编译) 或 pqnode 程序路径${def:+, keep=保留已安装的}" "$def"
+  echo "pqnode 来源，可以是:"
+  echo "  - pure-pq-chain 的 git 地址: 克隆到 $CHAIN_DIR 后编译"
+  echo "  - pure-pq-chain 源码目录: 直接编译"
+  echo "  - 编译好的 pqnode 程序路径"
+  echo "  - keep: 保留安装目录里已有的 pqnode"
+  ask PQNODE_FROM "pqnode 来源" "$def"
   if [[ "$PQNODE_FROM" == keep ]]; then
     [[ -x "$DIR/bin/pqnode" ]] || die "安装目录里还没有 pqnode，请给出源码目录或程序路径"
+  elif [[ "$PQNODE_FROM" =~ ^(https?://|ssh://|git@) ]]; then
+    if [[ -e "$CHAIN_DIR" ]]; then
+      [[ -f "$CHAIN_DIR/go.mod" ]] || die "$CHAIN_DIR 已存在但不是 pure-pq-chain 源码目录"
+      say "$CHAIN_DIR 已存在，直接使用，不再克隆"
+    else
+      CLONE_URL="$PQNODE_FROM"
+      command -v git >/dev/null || die "克隆 pure-pq-chain 需要 git"
+    fi
+    PQNODE_FROM="$CHAIN_DIR"
   else
     [[ -n "$PQNODE_FROM" ]] || die "需要 pqnode 的来源"
     PQNODE_FROM="$(abspath "$PQNODE_FROM")"
@@ -129,7 +146,11 @@ if command -v crontab >/dev/null && yesno "开机自动启动 (写入当前用�
 echo
 echo "  安装目录   $DIR"
 if [[ "$NODE" == 1 ]]; then
-  echo "  归档节点   本机安装 (来源 $PQNODE_FROM)"
+  if [[ -n "$CLONE_URL" ]]; then
+    echo "  归档节点   本机安装 (克隆 $CLONE_URL 到 $PQNODE_FROM 后编译)"
+  else
+    echo "  归档节点   本机安装 (来源 $PQNODE_FROM)"
+  fi
   echo "    创世文件 $GENESIS"
   echo "    种子节点 ${NODE_PEERS:-无}"
   echo "    端口     RPC 127.0.0.1:$NODE_RPC_PORT, P2P $NODE_P2P_PORT"
@@ -171,6 +192,10 @@ fi
 say "构建浏览器 (网页界面 + 程序)"
 make -C "$SRC" ui build
 
+if [[ -n "$CLONE_URL" ]]; then
+  say "克隆 $CLONE_URL 到 $CHAIN_DIR"
+  git clone "$CLONE_URL" "$CHAIN_DIR"
+fi
 if [[ "$NODE" == 1 && "$PQNODE_FROM" != keep && -f "$PQNODE_FROM/go.mod" ]]; then
   say "编译 pqnode ($PQNODE_FROM)"
   mkdir -p "$DIR/bin"

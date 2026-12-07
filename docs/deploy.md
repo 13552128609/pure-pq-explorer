@@ -7,8 +7,8 @@ PQ-Chain 区块浏览器 `pqexplorer` 和给它提供数据的归档节点 `pqno
 | 项目 | 要求 |
 | --- | --- |
 | 系统 | Linux x86_64 |
-| 工具 | Go 1.25 或更新、Node.js 18 或更新（含 npm）、make、curl |
-| 节点程序 | `pure-pq-chain` 源码目录（脚本会编译 pqnode），或者一个编译好的 `pqnode` 程序。放在本仓库旁边（`../pure-pq-chain`）时脚本会自动找到 |
+| 工具 | Go 1.25 或更新、Node.js 18 或更新（含 npm）、make、curl、git |
+| 节点程序 | 不用准备。本仓库旁边没有 `../pure-pq-chain` 时，脚本会从 GitHub 把它克隆到那里再编译 pqnode |
 | 链的信息 | 创世文件 `genesis.json` 和种子节点地址（`host:port`），由链的运营方提供 |
 | 网络 | 能连到种子节点的 P2P 端口 |
 
@@ -30,7 +30,7 @@ cd pure-pq-explorer
 | --- | --- | --- |
 | 安装目录 | `~/pqexplorer` | 程序、配置、节点数据、数据库、日志都放在这里。路径不能有空格 |
 | 在本机安装并运行归档节点 | 是 | 选是会接着问下面五项；选否只问已有节点的 RPC 地址（默认 `http://127.0.0.1:8545`） |
-| pqnode 来源 | `../pure-pq-chain`（找得到时） | 源码目录会被编译；也可以填 pqnode 程序的路径。重新安装时填 `keep` 保留已装的 pqnode |
+| pqnode 来源 | `../pure-pq-chain` 已存在时是这个目录，否则是 `https://github.com/13552128609/pure-pq-chain.git` | 填 git 地址会克隆到 `../pure-pq-chain` 再编译；填源码目录直接编译；也可以填编译好的 pqnode 程序路径；重新安装时填 `keep` 保留已装的 pqnode |
 | 创世文件 | 无 | `genesis.json` 的路径，会复制到安装目录 |
 | 种子节点 | 无 | `host:port`，多个用逗号分隔 |
 | 节点 RPC 端口 | `8545` | 只监听 127.0.0.1。端口已被占用时脚本会停下来提示 |
@@ -40,7 +40,7 @@ cd pure-pq-explorer
 | 启用合约源码验证 | 是 | 需要 Node.js，见第 5 节 |
 | 开机自动启动 | 否 | 选是会在当前用户的 crontab 里加一行 `@reboot … start` |
 
-确认后脚本会构建网页、浏览器和 pqnode，把文件装进安装目录，然后先启动节点、等它的 RPC 可用，再启动浏览器，最后显示状态。看到类似下面的输出就说明成功了：
+确认后脚本会构建网页和浏览器，需要时克隆 pure-pq-chain 并编译 pqnode，把文件装进安装目录，然后先启动节点、等它的 RPC 可用，再启动浏览器，最后显示状态。看到类似下面的输出就说明成功了：
 
 ```
 pqnode     运行中 (pid 12345)，高度 120
@@ -49,7 +49,7 @@ pqexplorer 运行中 (pid 12346) {"indexedHeight":120,"lag":0,"nodeHeight":120,"
 
 然后在浏览器里打开 `http://<本机地址>:8080/`。
 
-不想回答问题时用 `./install.sh -y`，全部使用默认值。默认值也可以用环境变量预先指定，例如 `PQX_GENESIS=/path/genesis.json PQX_PEERS=seed1.example.org:30333 ./install.sh -y`。可用的变量：`PQX_DIR`、`PQX_NODE`（1 或 0）、`PQX_PQNODE`、`PQX_GENESIS`、`PQX_PEERS`、`PQX_RPC`、`PQX_HTTP`。
+不想回答问题时用 `./install.sh -y`，全部使用默认值。默认值也可以用环境变量预先指定，例如 `PQX_GENESIS=/path/genesis.json PQX_PEERS=seed1.example.org:30333 ./install.sh -y`。可用的变量：`PQX_DIR`、`PQX_NODE`（1 或 0）、`PQX_PQNODE`、`PQX_CHAIN_REPO`（克隆用的地址）、`PQX_GENESIS`、`PQX_PEERS`、`PQX_RPC`、`PQX_HTTP`。
 
 ## 3. 安装后的目录和日常操作
 
@@ -84,7 +84,7 @@ pqexplorer 运行中 (pid 12346) {"indexedHeight":120,"lag":0,"nodeHeight":120,"
 
 **修改设置**：重新运行 `./install.sh`，上次的答案就是默认值，只改需要改的那一项；或者直接编辑 `config/explorer.env` 后执行 `restart`。`explorer.env` 里还有几个不常用的设置：`NODE_EXTRA_ARGS`（其他 pqnode 参数）、`MAX_LAG`（索引落后多少块时 `/api/health` 返回 503，默认 10）、`LOG_LEVEL`（默认 info）、`EXTRA_ARGS`（其他命令行参数，例如 `--session-ttl 1h`）。
 
-**升级**：`git pull`（链的源码目录也一样）后重新运行 `./install.sh`（或 `./install.sh -y`）。脚本会停掉旧进程、重新编译并装上新程序再启动，节点数据、数据库和密钥都保留。数据库表结构在启动时自动升级。
+**升级**：在本仓库和 `../pure-pq-chain` 里分别 `git pull`，然后重新运行 `./install.sh`（或 `./install.sh -y`）。脚本会停掉旧进程、重新编译并装上新程序再启动，节点数据、数据库和密钥都保留。数据库表结构在启动时自动升级。
 
 **首次同步**：节点先从种子节点同步区块，浏览器跟在后面从第 0 块开始逐块索引。`status` 里节点高度追上链、浏览器的 `lag` 为 0 即同步完成。同步期间网页可以正常访问，还没索引到的内容显示"同步中"。随时停止都安全，重启后从已索引的高度继续。
 
