@@ -150,6 +150,7 @@ if [[ "$NODE" == 1 ]]; then
     echo "  归档节点   本机安装 (克隆 $CLONE_URL 到 $PQNODE_FROM 后编译)"
   else
     echo "  归档节点   本机安装 (来源 $PQNODE_FROM)"
+    [[ -d "$PQNODE_FROM/.git" ]] && echo "    源码     编译前先 git pull 更新"
   fi
   echo "    创世文件 $GENESIS"
   echo "    种子节点 ${NODE_PEERS:-无}"
@@ -195,6 +196,16 @@ make -C "$SRC" ui build
 if [[ -n "$CLONE_URL" ]]; then
   say "克隆 $CLONE_URL 到 $CHAIN_DIR"
   git clone "$CLONE_URL" "$CHAIN_DIR"
+elif [[ "$NODE" == 1 && -d "$PQNODE_FROM/.git" ]]; then
+  # Upgrade: bring the chain checkout up to date before building pqnode.
+  # Fast-forward only, so local commits or edits are never overwritten.
+  say "更新 pure-pq-chain 源码 ($PQNODE_FROM)"
+  if ! git -C "$PQNODE_FROM" rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; then
+    warn "$PQNODE_FROM 当前分支没有上游分支，跳过 git pull，按现有代码编译"
+  elif ! git -C "$PQNODE_FROM" pull --ff-only; then
+    warn "git pull 失败 (本地有改动或和远端分叉)，按现有代码编译"
+    yesno "继续安装" y || exit 1
+  fi
 fi
 if [[ "$NODE" == 1 && "$PQNODE_FROM" != keep && -f "$PQNODE_FROM/go.mod" ]]; then
   say "编译 pqnode ($PQNODE_FROM)"

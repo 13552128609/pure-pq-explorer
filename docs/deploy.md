@@ -84,7 +84,7 @@ pqexplorer 运行中 (pid 12346) {"indexedHeight":120,"lag":0,"nodeHeight":120,"
 
 **修改设置**：重新运行 `./install.sh`，上次的答案就是默认值，只改需要改的那一项；或者直接编辑 `config/explorer.env` 后执行 `restart`。`explorer.env` 里还有几个不常用的设置：`NODE_EXTRA_ARGS`（其他 pqnode 参数）、`MAX_LAG`（索引落后多少块时 `/api/health` 返回 503，默认 10）、`LOG_LEVEL`（默认 info）、`EXTRA_ARGS`（其他命令行参数，例如 `--session-ttl 1h`）。
 
-**升级**：在本仓库和 `../pure-pq-chain` 里分别 `git pull`，然后重新运行 `./install.sh`（或 `./install.sh -y`）。脚本会停掉旧进程、重新编译并装上新程序再启动，节点数据、数据库和密钥都保留。数据库表结构在启动时自动升级。
+**升级**：在本仓库 `git pull`，然后重新运行 `./install.sh`（或 `./install.sh -y`）。脚本会先对 pqnode 的源码目录（通常是 `../pure-pq-chain`）执行 `git pull --ff-only`，再停掉旧进程、重新编译并装上新程序后启动。源码目录有本地提交、和远端分叉，或者当前分支没有上游时，脚本会提示并按现有代码编译，不会覆盖本地改动。升级时节点数据、数据库和密钥都保留。数据库表结构在启动时自动升级。
 
 **首次同步**：节点先从种子节点同步区块，浏览器跟在后面从第 0 块开始逐块索引。`status` 里节点高度追上链、浏览器的 `lag` 为 0 即同步完成。同步期间网页可以正常访问，还没索引到的内容显示"同步中"。随时停止都安全，重启后从已索引的高度继续。
 
