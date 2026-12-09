@@ -93,7 +93,7 @@ CONF="$INST/config/explorer.env"
 # differ per network by default so several networks can run at once.
 off="${PORT_OFFSET[$NETWORK]}"
 RPC="" HTTP="0.0.0.0:$((8080 + off))" MAX_LAG=10 LOG_LEVEL=info VERIFY=1 TURNSTILE_SITEKEY="" EXTRA_ARGS=""
-NODE="" NODE_RPC_PORT=$((8545 + off)) NODE_P2P_PORT=$((30333 + off)) NODE_PEERS="" NODE_EXTRA_ARGS=""
+NODE="" NODE_RPC_PORT=$((18545 + off)) NODE_P2P_PORT=$((32333 + off)) NODE_PEERS="" NODE_EXTRA_ARGS=""
 if [[ -f "$CONF" ]]; then
   say "发现 $NETWORK 的已有安装，沿用 $CONF 中的设置作为默认值"
   # shellcheck disable=SC1090
@@ -161,7 +161,7 @@ if yesno "在本机安装并运行归档节点 pqnode (已有节点就选 n)" "$
   RPC="http://127.0.0.1:$NODE_RPC_PORT"
 else
   NODE=0
-  ask RPC "$NETWORK 归档节点 RPC 地址" "${PQX_RPC:-${RPC:-http://127.0.0.1:$NODE_RPC_PORT}}"
+  ask RPC "$NETWORK 归档节点 RPC 地址" "${PQX_RPC:-${RPC:-http://127.0.0.1:8545}}"
 fi
 
 # ---------------------------------------------------------------- explorer
