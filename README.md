@@ -1,15 +1,44 @@
 # PQ-Chain 区块浏览器
 
-PQ-Chain（纯抗量子链，代码在 [pure-pq-chain](../pure-pq-chain)）的区块浏览器：indexer + SQLite + REST API + React 前端，打包成单个二进制 `pqexplorer`。
+PQ-Chain（纯抗量子链，代码在 [pure-pq-chain](https://github.com/13552128609/pure-pq-chain)）的区块浏览器：indexer + SQLite + REST API + React 前端，打包成单个二进制 `pqexplorer`。
 
 - 设计方案：[docs/explorer-design.md](docs/explorer-design.md)
 - 状态：**三期全部完成**（2026-12-06）。
   - 第一期：indexer、区块 / 交易 / 地址页、搜索。
   - 第二期：ERC-20（代币、转账、持有人）、验证者页（每个 epoch 的验证者集合、参与率、奖励、保证金、关押、变更与罚没记录）、提交证书与锚点、多机部署（nginx、健康检查、Turnstile 会话）。
   - 第三期：合约源码验证（solc 0.8.28）、合约读写界面（读走浏览器的 eth_call，写由 PQ 钱包扩展 `window.pqchain` 签名）、统计图表。
-- 部署：`./install.sh` 一键安装浏览器和归档节点，说明见 [docs/deploy.md](docs/deploy.md)
+- 部署：`./install.sh` 一键安装浏览器和归档节点，见下文[一键安装](#一键安装)和 [docs/deploy.md](docs/deploy.md)
+
+## 一键安装
+
+```bash
+git clone https://github.com/13552128609/pure-pq-explorer.git
+cd pure-pq-explorer
+./install.sh
+```
+
+脚本逐项询问，直接回车用默认值：
+
+- **安装目录**：默认 `~/pqexplorer`。程序、配置、节点数据、数据库、日志都放在这里，用当前登录用户运行，不创建系统用户，不用 systemd。
+- **网络**：`devnet`（chainId 7777）、`testnet`（9999）或 `mainnet`（8888）。每个网络的数据在 `<安装目录>/<网络>/` 下，互不混用；几个网络可以同时运行，默认端口互不冲突。
+- **归档节点**：默认在本机一起安装。本仓库旁边没有 `../pure-pq-chain` 时自动从 GitHub 克隆，再编译 pqnode，以 `--network <网络>` 启动。需要提供这个网络的创世文件（chainId 必须和网络一致）和种子节点地址。已有节点就选 `n`，填它的 RPC 地址，脚本会核对 chainId。
+- **其他**：浏览器监听地址、Cloudflare Turnstile 人机验证、合约源码验证、开机自启（crontab `@reboot`）。
+
+装好后用这个网络目录下的脚本管理，例如：
+
+```bash
+~/pqexplorer/devnet/pqexplorer.sh status     # 节点高度、索引进度
+~/pqexplorer/devnet/pqexplorer.sh {start|stop|restart|log|log node}
+```
+
+升级或改设置：重新运行 `./install.sh`。它会先 `git pull` 本仓库和 `../pure-pq-chain`，上次的回答就是默认值，节点数据、数据库和密钥都保留。`./install.sh -y` 跳过询问，全部用默认值（可以用 `PQX_NETWORK`、`PQX_GENESIS`、`PQX_PEERS` 等环境变量预先指定）。
+
+依赖：Go 1.25、Node.js ≥ 18（含 npm）、make、curl、git。完整说明见 [docs/deploy.md](docs/deploy.md)。
 
 ## 构建与运行
+
+下面是手动构建和运行的方式，开发时用；部署用上面的 `install.sh`。
+
 
 依赖：Go 1.25.5、Node.js ≥ 18（构建前端；合约验证在运行时也需要 Node）。`web/.npmrc`、`verifier/.npmrc` 默认使用 npmmirror 镜像。
 
@@ -46,7 +75,8 @@ make            # 构建前端（web/dist）、安装验证器依赖（verifier/
 | `rpc/` | 极简 JSON-RPC 客户端（不依赖 go-ethereum） |
 | `chain/` | 链相关常量与解码：epoch 计算、M6 奖励存储槽、验证者变更 / 双签证据 RLP、ERC-20 Transfer 日志、ABI 字符串 |
 | `verifier/` | solc-js 0.8.28 编译脚本（合约验证） |
-| `deploy/` | nginx 配置、systemd 服务 |
+| `install.sh` | 一键安装脚本（浏览器 + 归档节点，按网络分目录） |
+| `deploy/` | nginx 配置、systemd 服务（可选） |
 | `indexer/` | 逐块拉取区块和收据，一块一个事务写库；启动时核对创世块哈希 |
 | `store/` | SQLite 表结构与查询；游标分页，计数表代替 `COUNT(*)` |
 | `api/` | REST API、缓存头、`X-Indexed-Height`、同步中 404、内嵌前端 |
