@@ -165,7 +165,10 @@ else
 fi
 
 # ---------------------------------------------------------------- explorer
-ask HTTP "浏览器监听地址 (只在本机访问填 127.0.0.1:8080)" "${PQX_HTTP:-${HTTP:-0.0.0.0:8080}}"
+ask HTTP "浏览器监听地址 (只在本机访问填 127.0.0.1:端口；只填端口表示 0.0.0.0:端口)" "${PQX_HTTP:-${HTTP:-0.0.0.0:8080}}"
+# accept "8081" and ":8081" as 0.0.0.0:8081
+[[ "$HTTP" =~ ^:?[0-9]+$ ]] && HTTP="0.0.0.0:${HTTP#:}"
+[[ "$HTTP" =~ ^[^:]+:[0-9]+$ ]] || die "监听地址 $HTTP 格式不对，应该是 地址:端口，例如 0.0.0.0:8080"
 
 TS_DEF=n; [[ -n "$TURNSTILE_SITEKEY" ]] && TS_DEF=y
 TS_SECRET=""
@@ -224,6 +227,13 @@ running() { [[ -f "$INST/run/$1.pid" ]] && kill -0 "$(cat "$INST/run/$1.pid")" 2
 rpc_chain_id() { curl -s -m 3 -H 'Content-Type: application/json' \
                    -d '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' "$1" 2>/dev/null \
                  | sed -nE 's/.*"result":"(0x[0-9a-fA-F]+)".*/\1/p'; }
+
+# something else on the explorer's port would make it exit right after start
+port_busy() { (exec 3<>"/dev/tcp/$1/$2") 2>/dev/null; }
+hhost="${HTTP%:*}"; [[ "$hhost" == 0.0.0.0 ]] && hhost=127.0.0.1
+if ! running pqexplorer && port_busy "$hhost" "${HTTP##*:}"; then
+  die "端口 ${HTTP##*:} 已经被别的程序占用 (可以用 ss -ltnp | grep :${HTTP##*:} 查看)。重新运行 install.sh 换一个监听端口"
+fi
 
 if [[ "$NODE" == 1 ]]; then
   if ! running pqnode && [[ -n "$(rpc_up "$RPC")" ]]; then
@@ -349,6 +359,8 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # this network's directory
 ROOT="$(dirname "$DIR")"                              # shared bin/ and verifier/
 # shellcheck disable=SC1091
 source "$DIR/config/explorer.env"
+# accept a bare port ("8081") in a hand-edited explorer.env
+if [[ "$HTTP" =~ ^:?[0-9]+$ ]]; then HTTP="0.0.0.0:${HTTP#:}"; fi
 
 pidf()    { echo "$DIR/run/$1.pid"; }
 logf()    { echo "$DIR/logs/$1.log"; }
