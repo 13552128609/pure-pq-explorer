@@ -208,8 +208,11 @@ func addBalance(ctx context.Context, tx *sql.Tx, token, addr string, delta *big.
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	err = nil // no row yet means a zero balance, not an error
 	nb := new(big.Int).Add(old, delta)
 	if nb.Sign() <= 0 {
+		// A sender without a recorded balance (tokens minted with no Transfer
+		// event, or a non-standard token) is clamped at zero, not an error.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM token_balances WHERE token=? AND addr=?`, token, addr); err != nil {
 			return err
 		}

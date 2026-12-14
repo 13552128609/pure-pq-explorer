@@ -125,6 +125,16 @@ func TestTokenBalances(t *testing.T) {
 	if hs, _ := s.Holdings(ctx, a); len(hs) != 1 || hs[0].Symbol != "T" {
 		t.Fatalf("holdings %+v", hs)
 	}
+	// A sender with no recorded balance (minted without a Transfer event) must
+	// not stop indexing; its balance stays at zero.
+	c := "0xcc"
+	write(4, &BlockData{Transfers: []*TokenTransfer{tr(4, c, a, "5")}})
+	if hs, _ := s.Holdings(ctx, c); len(hs) != 0 {
+		t.Fatalf("holdings of unfunded sender %+v", hs)
+	}
+	if tk, _ = s.Token(ctx, tok); tk.HolderCount != 1 {
+		t.Fatalf("holder count after unfunded send %d", tk.HolderCount)
+	}
 }
 
 func TestChartsAndBackfill(t *testing.T) {
