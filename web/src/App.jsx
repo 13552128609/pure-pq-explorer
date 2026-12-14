@@ -18,6 +18,7 @@ import { lazy, Suspense } from 'react'
 const Charts = lazy(() => import('./pages/Charts.jsx'))
 import { Empty } from './ui.jsx'
 import { getLang, L } from './i18n.js'
+import { setTheme, useTheme } from './theme.js'
 
 function Search() {
   const [q, setQ] = useState('')
@@ -47,6 +48,13 @@ function Search() {
   )
 }
 
+function ThemeSwitch() {
+  const theme = useTheme()
+  const next = theme === 'dark' ? 'light' : 'dark'
+  const label = next === 'dark' ? L('切换到黑夜模式', 'Switch to dark mode') : L('切换到白天模式', 'Switch to light mode')
+  return <button type="button" className="theme" title={label} aria-label={label} onClick={() => setTheme(next)}>{theme === 'dark' ? '☀' : '☾'}</button>
+}
+
 function LangSwitch({ onLang }) {
   const cur = getLang()
   return (
@@ -74,6 +82,7 @@ export default function App({ onLang }) {
           </nav>
           <Search />
           <LangSwitch onLang={onLang} />
+          <ThemeSwitch />
         </div>
       </header>
       <main className="wrap">

@@ -4,6 +4,7 @@ import { useAPI } from '../api.js'
 import { Card, Status, Tabs } from '../ui.jsx'
 import { bytes, num } from '../format.js'
 import { L } from '../i18n.js'
+import { useTheme } from '../theme.js'
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim()
 
@@ -14,6 +15,7 @@ function label(t, hourly) {
 }
 
 function Chart({ title, data, dataKey, kind = 'bar', fmt = num, hourly }) {
+  useTheme() // re-render with the new colours when the theme changes
   const accent = css('--accent') || '#2f6f5e'
   const grid = css('--border') || '#e1e5e1'
   const muted = css('--muted') || '#66716b'

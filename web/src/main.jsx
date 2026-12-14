@@ -4,8 +4,10 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App.jsx'
 import './styles.css'
 import { applyDocument, getLang, setLang } from './i18n.js'
+import { initTheme } from './theme.js'
 
 applyDocument()
+initTheme()
 
 // Root re-mounts App when the language changes so every label is re-rendered.
 function Root() {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CHALLENGE_EVENT, SESSION_EVENT } from './api.js'
 import { L } from './i18n.js'
+import { getTheme } from './theme.js'
 
 // Turnstile challenge shown when the API answers 401 {challenge:true}.
 // The script is only loaded when the server has the gate enabled.
@@ -40,6 +41,7 @@ export default function Gate() {
         if (cancelled || !box.current) return
         id = ts.render(box.current, {
           sitekey: cfg.siteKey,
+          theme: getTheme(),
           callback: async (token) => {
             const r = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) })
             if (r.ok) {
