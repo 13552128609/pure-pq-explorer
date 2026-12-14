@@ -33,7 +33,15 @@ cd pure-pq-explorer
 ~/pqexplorer/devnet/pqexplorer.sh {start|stop|restart|log|log node}
 ```
 
-升级或改设置：重新运行 `./install.sh`。它会先 `git pull` 本仓库和 `../pure-pq-chain`，上次的回答就是默认值，节点数据、数据库和密钥都保留。`./install.sh -y` 跳过询问，全部用默认值（可以用 `PQX_NETWORK`、`PQX_GENESIS`、`PQX_PEERS` 等环境变量预先指定）。
+只更新浏览器程序（网页界面和 pqexplorer），数据全部保留：
+
+```bash
+./update.sh            # 默认 ~/pqexplorer，也可以 ./update.sh 目录；-y 不询问
+```
+
+它先 `git pull` 本仓库、编译新版，再把这个目录下所有网络正在运行的浏览器换成新版重启；节点不停也不动，数据库、已验证源码、设置和密钥都不碰。旧程序留在 `bin/pqexplorer.old`，新版起不来会自动换回去。
+
+升级节点或改设置：重新运行 `./install.sh`。它会先 `git pull` 本仓库和 `../pure-pq-chain`，上次的回答就是默认值，节点数据、数据库和密钥都保留。`./install.sh -y` 跳过询问，全部用默认值（可以用 `PQX_NETWORK`、`PQX_GENESIS`、`PQX_PEERS` 等环境变量预先指定）。
 
 依赖：Go 1.25、Node.js ≥ 18（含 npm）、make、curl、git。完整说明见 [docs/deploy.md](docs/deploy.md)。
 
@@ -78,7 +86,8 @@ make            # 构建前端（web/dist）、安装验证器依赖（verifier/
 | `chain/` | 链相关常量与解码：epoch 计算、M6 奖励存储槽、验证者变更 / 双签证据 RLP、ERC-20 Transfer 日志、ABI 字符串 |
 | `verifier/` | solc-js 0.8.28 编译脚本（合约验证） |
 | `install.sh` | 一键安装脚本（浏览器 + 归档节点，按网络分目录） |
-| `deploy/` | nginx 配置、systemd 服务（可选） |
+| `update.sh` | 只更新浏览器程序，保留数据，节点不动 |
+| `deploy/` | 各网络的管理脚本 `pqexplorer.sh`（安装时复制）、nginx 配置、systemd 服务（可选） |
 | `indexer/` | 逐块拉取区块和收据，一块一个事务写库；启动时核对创世块哈希 |
 | `store/` | SQLite 表结构与查询；游标分页，计数表代替 `COUNT(*)` |
 | `api/` | REST API、缓存头、`X-Indexed-Height`、同步中 404、内嵌前端 |
