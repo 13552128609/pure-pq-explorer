@@ -371,11 +371,18 @@ func (s *Server) tx(w http.ResponseWriter, r *http.Request) {
 	}
 	// Bulky fields (input, public key, logs) are read live from the node rather
 	// than stored in the index.
+	// The signature comes from pqnode versions that return it; without it (or
+	// without the node) the response is cached only briefly.
 	out := map[string]interface{}{"tx": t}
+	cache := cacheShort
 	var nt rpc.Tx
 	if err := s.node.Call(ctx, &nt, "eth_getTransactionByHash", h); err == nil {
 		out["input"] = nt.Input
 		out["publicKey"] = nt.PublicKey
+		if nt.Signature != "" {
+			out["signature"] = nt.Signature
+			cache = cacheImmutable
+		}
 	}
 	if rc, err := s.node.Receipt(ctx, h); err == nil && rc != nil {
 		out["logs"] = rc.Logs
@@ -383,7 +390,7 @@ func (s *Server) tx(w http.ResponseWriter, r *http.Request) {
 	if tt, err := s.db.TxTransfers(ctx, h); err == nil {
 		out["tokenTransfers"] = tt
 	}
-	writeJSON(w, http.StatusOK, cacheImmutable, out)
+	writeJSON(w, http.StatusOK, cache, out)
 }
 
 func (s *Server) address(w http.ResponseWriter, r *http.Request) {

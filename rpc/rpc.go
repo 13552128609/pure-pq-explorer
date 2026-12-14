@@ -98,6 +98,7 @@ type Tx struct {
 	Input            string  `json:"input"`
 	SigAlg           string  `json:"sigAlg"`
 	PublicKey        string  `json:"publicKey"`
+	Signature        string  `json:"signature"` // eth_getTransactionByHash only, newer pqnode
 	SigSize          Uint64  `json:"sigSize"`
 	Size             Uint64  `json:"size"`
 	BlockNumber      *Uint64 `json:"blockNumber"`
