@@ -1,3 +1,5 @@
+import { L, locale } from './i18n.js'
+
 const WEI = 10n ** 18n
 
 // formatCoin turns a decimal wei string into PQC with up to `dp` decimals.
@@ -39,14 +41,15 @@ export function short(h, a = 10, b = 8) {
 
 export function ago(ts) {
   const s = Math.max(0, Math.floor(Date.now() / 1000 - ts))
-  if (s < 60) return `${s} 秒前`
-  if (s < 3600) return `${Math.floor(s / 60)} 分钟前`
-  if (s < 86400) return `${Math.floor(s / 3600)} 小时前`
-  return `${Math.floor(s / 86400)} 天前`
+  const unit = (n, zh, en) => L(`${n} ${zh}前`, `${n} ${en}${n === 1 ? '' : 's'} ago`)
+  if (s < 60) return unit(s, '秒', 'sec')
+  if (s < 3600) return unit(Math.floor(s / 60), '分钟', 'min')
+  if (s < 86400) return unit(Math.floor(s / 3600), '小时', 'hour')
+  return unit(Math.floor(s / 86400), '天', 'day')
 }
 
 export function dateTime(ts) {
-  return new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false })
+  return new Date(ts * 1000).toLocaleString(locale(), { hour12: false })
 }
 
 export function bytes(n) {
@@ -56,14 +59,22 @@ export function bytes(n) {
   return `${(n / 1024 / 1024).toFixed(2)} MB`
 }
 
-export const KIND = { transfer: '转账', call: '合约调用', create: '合约创建', valset: '验证者变更', evidence: '双签证据' }
-export const EVENT = { add: '加入', remove: '移除', slash: '罚没并关押' }
-
-export const SYSTEM = {
-  '0x000000000000000000000000000000000000fa01': '验证者变更系统合约',
-  '0x000000000000000000000000000000000000fa02': '手续费池',
-  '0x000000000000000000000000000000000000fa03': '保证金账户',
-  '0x000000000000000000000000000000000000fa04': '奖励记录',
-  '0x000000000000000000000000000000000000fa05': '双签证据',
-  '0x0000000000000000000000000000000000000901': 'SLH-DSA 验签预编译',
+const KINDS = {
+  transfer: ['转账', 'Transfer'], call: ['合约调用', 'Contract call'], create: ['合约创建', 'Contract creation'],
+  valset: ['验证者变更', 'Validator change'], evidence: ['双签证据', 'Double-sign evidence'],
 }
+const EVENTS = { add: ['加入', 'Added'], remove: ['移除', 'Removed'], slash: ['罚没并关押', 'Slashed & jailed'] }
+const SYSTEMS = {
+  '0x000000000000000000000000000000000000fa01': ['验证者变更系统合约', 'Validator-set system contract'],
+  '0x000000000000000000000000000000000000fa02': ['手续费池', 'Fee pool'],
+  '0x000000000000000000000000000000000000fa03': ['保证金账户', 'Bond account'],
+  '0x000000000000000000000000000000000000fa04': ['奖励记录', 'Reward ledger'],
+  '0x000000000000000000000000000000000000fa05': ['双签证据', 'Double-sign evidence'],
+  '0x0000000000000000000000000000000000000901': ['SLH-DSA 验签预编译', 'SLH-DSA verify precompile'],
+}
+const pick = (m, k) => (m[k] ? L(...m[k]) : undefined)
+
+// kindName / eventName / systemName return the label in the current language.
+export const kindName = (k) => pick(KINDS, k) || k
+export const eventName = (k) => pick(EVENTS, k) || k
+export const systemName = (addr) => (addr ? pick(SYSTEMS, addr.toLowerCase()) : undefined)

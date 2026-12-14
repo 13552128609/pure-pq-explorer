@@ -7,6 +7,7 @@ PQ-Chain（纯抗量子链，代码在 [pure-pq-chain](https://github.com/135521
   - 第一期：indexer、区块 / 交易 / 地址页、搜索。
   - 第二期：ERC-20（代币、转账、持有人）、验证者页（每个 epoch 的验证者集合、参与率、奖励、保证金、关押、变更与罚没记录）、提交证书与锚点、多机部署（nginx、健康检查、Turnstile 会话）。
   - 第三期：合约源码验证（solc 0.8.28）、合约读写界面（读走浏览器的 eth_call，写由 PQ 钱包扩展 `window.pqchain` 签名）、统计图表。
+- 界面语言：中文 / English，页头右侧切换；选择存在浏览器 localStorage，第一次打开按浏览器语言（中文系统显示中文，其它显示英文）。新增文字写成 `L('中文', 'English')`（`web/src/i18n.js`）。
 - 部署：`./install.sh` 一键安装浏览器和归档节点，见下文[一键安装](#一键安装)和 [docs/deploy.md](docs/deploy.md)
 
 ## 一键安装

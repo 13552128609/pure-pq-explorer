@@ -2,17 +2,18 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAPI } from '../api.js'
 import { Addr, Card, Pager, Status } from '../ui.jsx'
 import { ago, bytes, num } from '../format.js'
+import { L } from '../i18n.js'
 
 export default function Blocks() {
   const [sp, setSp] = useSearchParams()
   const before = sp.get('before')
   const st = useAPI(`/api/blocks?limit=25${before ? `&before=${before}` : ''}`, before ? 0 : 5000)
-  if (!st.data) return <Status state={st} what="区块" />
+  if (!st.data) return <Status state={st} what={L('区块', 'block')} />
   return (
-    <Card title="区块">
+    <Card title={L('区块', 'Blocks')}>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>区块</th><th>时间</th><th>提议者</th><th className="r">交易</th><th className="r">Gas 使用</th><th className="r">大小</th></tr></thead>
+          <thead><tr><th>{L('区块', 'Block')}</th><th>{L('时间', 'Age')}</th><th>{L('提议者', 'Proposer')}</th><th className="r">{L('交易', 'Txs')}</th><th className="r">{L('Gas 使用', 'Gas used')}</th><th className="r">{L('大小', 'Size')}</th></tr></thead>
           <tbody>
             {st.data.blocks.map((b) => (
               <tr key={b.number}>

@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { useAPI } from '../api.js'
 import { Card, Status, Tabs } from '../ui.jsx'
 import { bytes, num } from '../format.js'
+import { L } from '../i18n.js'
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim()
 
@@ -47,16 +48,16 @@ export default function Charts() {
   const hourly = unit === 'hour'
   return (
     <>
-      <div className="title-row"><h1>统计</h1></div>
-      <Card><Tabs tabs={[['day', '按天（最近 90 天）'], ['hour', '按小时（最近 72 小时）']]} active={unit} onChange={setUnit} /></Card>
-      {!st.data ? <Status state={st} what="统计" /> : !st.data.points.length ? <p className="muted">暂无数据</p> : (
+      <div className="title-row"><h1>{L('统计', 'Charts')}</h1></div>
+      <Card><Tabs tabs={[['day', L('按天（最近 90 天）', 'Daily (last 90 days)')], ['hour', L('按小时（最近 72 小时）', 'Hourly (last 72 hours)')]]} active={unit} onChange={setUnit} /></Card>
+      {!st.data ? <Status state={st} what={L('统计', 'charts')} /> : !st.data.points.length ? <p className="muted">{L('暂无数据', 'No data yet')}</p> : (
         <div className="grid2">
-          <Chart title="交易数" data={st.data.points} dataKey="txs" hourly={hourly} />
-          <Chart title="平均出块间隔（秒）" data={st.data.points} dataKey="avgBlockTime" kind="line" fmt={(v) => Number(v).toFixed(2)} hourly={hourly} />
-          <Chart title="新地址" data={st.data.points} dataKey="newAddresses" hourly={hourly} />
-          <Chart title="代币转账" data={st.data.points} dataKey="tokenTransfers" hourly={hourly} />
-          <Chart title="Gas 使用" data={st.data.points} dataKey="gasUsed" kind="line" hourly={hourly} />
-          <Chart title="区块数据量" data={st.data.points} dataKey="size" kind="line" fmt={bytes} hourly={hourly} />
+          <Chart title={L('交易数', 'Transactions')} data={st.data.points} dataKey="txs" hourly={hourly} />
+          <Chart title={L('平均出块间隔（秒）', 'Avg block time (s)')} data={st.data.points} dataKey="avgBlockTime" kind="line" fmt={(v) => Number(v).toFixed(2)} hourly={hourly} />
+          <Chart title={L('新地址', 'New addresses')} data={st.data.points} dataKey="newAddresses" hourly={hourly} />
+          <Chart title={L('代币转账', 'Token transfers')} data={st.data.points} dataKey="tokenTransfers" hourly={hourly} />
+          <Chart title={L('Gas 使用', 'Gas used')} data={st.data.points} dataKey="gasUsed" kind="line" hourly={hourly} />
+          <Chart title={L('区块数据量', 'Block data size')} data={st.data.points} dataKey="size" kind="line" fmt={bytes} hourly={hourly} />
         </div>
       )}
     </>

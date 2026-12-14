@@ -17,6 +17,7 @@ import { lazy, Suspense } from 'react'
 
 const Charts = lazy(() => import('./pages/Charts.jsx'))
 import { Empty } from './ui.jsx'
+import { getLang, L } from './i18n.js'
 
 function Search() {
   const [q, setQ] = useState('')
@@ -33,34 +34,46 @@ function Search() {
       setQ('')
       nav(path)
     } catch {
-      setMsg('没有找到匹配的区块、交易或地址')
+      setMsg(L('没有找到匹配的区块、交易或地址', 'No block, transaction or address matches'))
     }
   }
   return (
     <form className="search" onSubmit={submit} role="search">
       <input value={q} onChange={(e) => { setQ(e.target.value); setMsg('') }}
-        placeholder="区块号 / 交易哈希 / 区块哈希 / 地址" aria-label="搜索" spellCheck="false" />
-      <button type="submit">搜索</button>
+        placeholder={L('区块号 / 交易哈希 / 区块哈希 / 地址', 'Block number / tx hash / block hash / address')} aria-label={L('搜索', 'Search')} spellCheck="false" />
+      <button type="submit">{L('搜索', 'Search')}</button>
       {msg && <div className="search-msg" role="status">{msg}</div>}
     </form>
   )
 }
 
-export default function App() {
+function LangSwitch({ onLang }) {
+  const cur = getLang()
+  return (
+    <div className="lang" role="group" aria-label="Language / 语言">
+      {[['zh', '中文'], ['en', 'EN']].map(([k, l]) => (
+        <button key={k} type="button" className={cur === k ? 'on' : ''} aria-pressed={cur === k} onClick={() => cur !== k && onLang(k)}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+export default function App({ onLang }) {
   return (
     <>
       <header className="top">
         <div className="wrap top-inner">
-          <Link to="/" className="brand"><span className="logo">PQ</span>PQ-Chain 浏览器</Link>
+          <Link to="/" className="brand"><span className="logo">PQ</span>{L('PQ-Chain 浏览器', 'PQ-Chain Explorer')}</Link>
           <nav>
-            <NavLink to="/" end>首页</NavLink>
-            <NavLink to="/blocks">区块</NavLink>
-            <NavLink to="/txs">交易</NavLink>
-            <NavLink to="/tokens">代币</NavLink>
-            <NavLink to="/validators">验证者</NavLink>
-            <NavLink to="/charts">统计</NavLink>
+            <NavLink to="/" end>{L('首页', 'Home')}</NavLink>
+            <NavLink to="/blocks">{L('区块', 'Blocks')}</NavLink>
+            <NavLink to="/txs">{L('交易', 'Transactions')}</NavLink>
+            <NavLink to="/tokens">{L('代币', 'Tokens')}</NavLink>
+            <NavLink to="/validators">{L('验证者', 'Validators')}</NavLink>
+            <NavLink to="/charts">{L('统计', 'Charts')}</NavLink>
           </nav>
           <Search />
+          <LangSwitch onLang={onLang} />
         </div>
       </header>
       <main className="wrap">
@@ -76,12 +89,12 @@ export default function App() {
           <Route path="/validators" element={<Validators />} />
           <Route path="/validator/:addr" element={<Validator />} />
           <Route path="/epoch/:n" element={<Epoch />} />
-          <Route path="/charts" element={<Suspense fallback={<div className="loading">加载中…</div>}><Charts /></Suspense>} />
-          <Route path="*" element={<Empty title="页面不存在" />} />
+          <Route path="/charts" element={<Suspense fallback={<div className="loading">{L('加载中…', 'Loading…')}</div>}><Charts /></Suspense>} />
+          <Route path="*" element={<Empty title={L('页面不存在', 'Page not found')} />} />
         </Routes>
       </main>
       <Gate />
-      <footer className="wrap foot">纯抗量子链 · SLH-DSA (FIPS 205) 签名 · BFT 出块即最终确定</footer>
+      <footer className="wrap foot">{L('纯抗量子链 · SLH-DSA (FIPS 205) 签名 · BFT 出块即最终确定', 'Pure post-quantum chain · SLH-DSA (FIPS 205) signatures · BFT, final on commit')}</footer>
     </>
   )
 }

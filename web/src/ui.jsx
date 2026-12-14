@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { NotFoundError, SyncingError } from './api.js'
-import { SYSTEM, short, KIND, formatCoin, formatUnits, ago } from './format.js'
+import { systemName, short, kindName, formatCoin, formatUnits, ago } from './format.js'
+import { L } from './i18n.js'
 
 const ZERO = '0x0000000000000000000000000000000000000000'
 
@@ -12,7 +13,7 @@ export function Hash({ value, to, full }) {
 
 export function Addr({ value, full }) {
   if (!value) return <span className="muted">—</span>
-  const label = SYSTEM[value.toLowerCase()]
+  const label = systemName(value)
   return (
     <span className="addr">
       <Hash value={value} to={`/address/${value}`} full={full} />
@@ -23,7 +24,7 @@ export function Addr({ value, full }) {
 
 export function Copy({ text }) {
   return (
-    <button type="button" className="copy" title="复制" aria-label="复制"
+    <button type="button" className="copy" title={L('复制', 'Copy')} aria-label={L('复制', 'Copy')}
       onClick={() => navigator.clipboard?.writeText(text)}>⧉</button>
   )
 }
@@ -58,28 +59,28 @@ export function Empty({ title, children }) {
 export function Status({ state, what }) {
   if (state.data) return null
   if (state.error instanceof SyncingError) {
-    return <Empty title="同步中"><p>浏览器还没有索引到这个{what}，正在自动重试……</p></Empty>
+    return <Empty title={L('同步中', 'Syncing')}><p>{L(`浏览器还没有索引到这个${what}，正在自动重试……`, `The explorer has not indexed this ${what} yet. Retrying automatically…`)}</p></Empty>
   }
-  if (state.error instanceof NotFoundError) return <Empty title={`${what}不存在`}><p>请检查输入是否正确。</p></Empty>
-  if (state.error) return <Empty title="加载失败"><p>{state.error.message}</p></Empty>
-  return <div className="loading">加载中…</div>
+  if (state.error instanceof NotFoundError) return <Empty title={L(`${what}不存在`, `${what[0].toUpperCase() + what.slice(1)} not found`)}><p>{L('请检查输入是否正确。', 'Please check what you entered.')}</p></Empty>
+  if (state.error) return <Empty title={L('加载失败', 'Failed to load')}><p>{state.error.message}</p></Empty>
+  return <div className="loading">{L('加载中…', 'Loading…')}</div>
 }
 
 export function StatusBadge({ status }) {
   return status === 1
-    ? <span className="badge ok">成功</span>
-    : <span className="badge bad">失败</span>
+    ? <span className="badge ok">{L('成功', 'Success')}</span>
+    : <span className="badge bad">{L('失败', 'Failed')}</span>
 }
 
 export function TxTable({ txs, showBlock = true, self }) {
-  if (!txs?.length) return <p className="muted pad">暂无交易</p>
+  if (!txs?.length) return <p className="muted pad">{L('暂无交易', 'No transactions')}</p>
   return (
     <div className="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>交易哈希</th><th>类型</th>{showBlock && <th>区块</th>}<th>时间</th>
-            <th>发送方</th><th></th><th>接收方</th><th className="r">金额 (PQC)</th><th>签名</th>
+            <th>{L('交易哈希', 'Tx hash')}</th><th>{L('类型', 'Type')}</th>{showBlock && <th>{L('区块', 'Block')}</th>}<th>{L('时间', 'Age')}</th>
+            <th>{L('发送方', 'From')}</th><th></th><th>{L('接收方', 'To')}</th><th className="r">{L('金额 (PQC)', 'Value (PQC)')}</th><th>{L('签名', 'Signature')}</th>
           </tr>
         </thead>
         <tbody>
@@ -87,13 +88,13 @@ export function TxTable({ txs, showBlock = true, self }) {
             const dir = self ? (t.from === self ? 'out' : 'in') : null
             return (
               <tr key={t.hash}>
-                <td><Hash value={t.hash} to={`/tx/${t.hash}`} />{t.status !== 1 && <span className="badge bad sm">失败</span>}</td>
-                <td><span className={`kind k-${t.kind}`}>{KIND[t.kind] || t.kind}</span></td>
+                <td><Hash value={t.hash} to={`/tx/${t.hash}`} />{t.status !== 1 && <span className="badge bad sm">{L('失败', 'Failed')}</span>}</td>
+                <td><span className={`kind k-${t.kind}`}>{kindName(t.kind)}</span></td>
                 {showBlock && <td><Link to={`/block/${t.block}`}>{t.block}</Link></td>}
                 <td className="muted nowrap">{ago(t.time)}</td>
                 <td><Addr value={t.from} /></td>
-                <td>{dir && <span className={`dir ${dir}`}>{dir === 'out' ? '转出' : '转入'}</span>}</td>
-                <td>{t.to ? <Addr value={t.to} /> : t.contractAddress ? <span>创建 <Addr value={t.contractAddress} /></span> : '—'}</td>
+                <td>{dir && <span className={`dir ${dir}`}>{dir === 'out' ? L('转出', 'OUT') : L('转入', 'IN')}</span>}</td>
+                <td>{t.to ? <Addr value={t.to} /> : t.contractAddress ? <span>{L('创建', 'Create')} <Addr value={t.contractAddress} /></span> : '—'}</td>
                 <td className="r mono">{formatCoin(t.value)}</td>
                 <td><span className="alg">{t.sigAlg.replace('SLH-DSA-SHAKE-', '')}</span></td>
               </tr>
@@ -108,19 +109,19 @@ export function TxTable({ txs, showBlock = true, self }) {
 export function Pager({ onFirst, onNext, hasNext, atFirst }) {
   return (
     <div className="pager">
-      <button type="button" onClick={onFirst} disabled={atFirst}>最新</button>
-      <button type="button" onClick={onNext} disabled={!hasNext}>更早 →</button>
+      <button type="button" onClick={onFirst} disabled={atFirst}>{L('最新', 'Latest')}</button>
+      <button type="button" onClick={onNext} disabled={!hasNext}>{L('更早 →', 'Older →')}</button>
     </div>
   )
 }
 
 export function TransferTable({ transfers, showToken = true, self }) {
-  if (!transfers?.length) return <p className="muted pad">暂无代币转账</p>
+  if (!transfers?.length) return <p className="muted pad">{L('暂无代币转账', 'No token transfers')}</p>
   return (
     <div className="table-wrap">
       <table>
         <thead>
-          <tr><th>交易哈希</th><th>区块</th><th>时间</th><th>发送方</th><th></th><th>接收方</th><th className="r">数量</th>{showToken && <th>代币</th>}</tr>
+          <tr><th>{L('交易哈希', 'Tx hash')}</th><th>{L('区块', 'Block')}</th><th>{L('时间', 'Age')}</th><th>{L('发送方', 'From')}</th><th></th><th>{L('接收方', 'To')}</th><th className="r">{L('数量', 'Amount')}</th>{showToken && <th>{L('代币', 'Token')}</th>}</tr>
         </thead>
         <tbody>
           {transfers.map((t) => {
@@ -131,9 +132,9 @@ export function TransferTable({ transfers, showToken = true, self }) {
                 <td><Hash value={t.txHash} to={`/tx/${t.txHash}`} /></td>
                 <td><Link to={`/block/${t.block}`}>{t.block}</Link></td>
                 <td className="muted nowrap">{ago(t.time)}</td>
-                <td>{mint ? <span className="tag">铸造</span> : <Addr value={t.from} />}</td>
-                <td>{dir && <span className={`dir ${dir}`}>{dir === 'out' ? '转出' : '转入'}</span>}</td>
-                <td>{burn ? <span className="tag">销毁</span> : <Addr value={t.to} />}</td>
+                <td>{mint ? <span className="tag">{L('铸造', 'Mint')}</span> : <Addr value={t.from} />}</td>
+                <td>{dir && <span className={`dir ${dir}`}>{dir === 'out' ? L('转出', 'OUT') : L('转入', 'IN')}</span>}</td>
+                <td>{burn ? <span className="tag">{L('销毁', 'Burn')}</span> : <Addr value={t.to} />}</td>
                 <td className="r mono">{formatUnits(t.amount, t.decimals)}</td>
                 {showToken && <td><Link to={`/token/${t.token}`}>{t.symbol || short(t.token)}</Link></td>}
               </tr>
@@ -150,7 +151,7 @@ export function Signers({ signers, total }) {
   if (!signers) return <span className="muted">—</span>
   return (
     <div>
-      <div>{signers.length}{total ? ` / ${total}` : ''} 个验证者签名</div>
+      <div>{signers.length}{total ? ` / ${total}` : ''} {L('个验证者签名', 'validator signatures')}</div>
       <div className="signers">
         {signers.map((s) => (
           <span key={s.index} className="signer">
