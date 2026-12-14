@@ -9,7 +9,7 @@ PQ-Chain（纯抗量子链，代码在 [pure-pq-chain](https://github.com/135521
   - 第三期：合约源码验证（solc 0.8.28）、合约读写界面（读走浏览器的 eth_call，写由 PQ 钱包扩展 `window.pqchain` 签名）、统计图表。
 - 界面语言：中文 / English，页头右侧切换；选择存在浏览器 localStorage，第一次打开按浏览器语言（中文系统显示中文，其它显示英文）。新增文字写成 `L('中文', 'English')`（`web/src/i18n.js`）。
 - 白天 / 黑夜模式：默认跟随系统，页头 ☾/☀ 按钮手动切换，选择存在 localStorage（`web/src/theme.js`）。
-- 部署：`./install.sh` 一键安装浏览器和归档节点，见下文[一键安装](#一键安装)和 [docs/deploy.md](docs/deploy.md)
+- 部署：`./install.sh` 一键安装浏览器和归档节点，`./update.sh` 只更新浏览器、保留数据，见下文[一键安装](#一键安装)和 [docs/deploy.md](docs/deploy.md)
 
 ## 一键安装
 
@@ -31,11 +31,13 @@ cd pure-pq-explorer
 ```bash
 ~/pqexplorer/devnet/pqexplorer.sh status     # 节点高度、索引进度
 ~/pqexplorer/devnet/pqexplorer.sh {start|stop|restart|log|log node}
+~/pqexplorer/devnet/pqexplorer.sh restart explorer   # 只重启浏览器，节点不动
 ```
 
-只更新浏览器程序（网页界面和 pqexplorer），数据全部保留：
+以后只更新浏览器程序（网页界面和 pqexplorer），数据全部保留，在本仓库目录运行：
 
 ```bash
+cd pure-pq-explorer
 ./update.sh            # 默认 ~/pqexplorer，也可以 ./update.sh 目录；-y 不询问
 ```
 
